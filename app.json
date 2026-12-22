@@ -1,25 +1,36 @@
 {
   "expo": {
-    "name": "japanese-novel",
+    "name": "言読 KotoYomi",
     "slug": "japanese-novel",
     "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "orientation": "default",
+    "icon": "./assets/kotoyomi-logo.png",
+    "splash": {
+      "image": "./assets/kotoyomi-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF5EC"
+    },
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.kotoyomi.japanesenovel"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FAF6F0",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "package": "com.kotoyomi.japanesenovel",
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "bundler": "metro",
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-sharing"
+    ]
   }
 }
