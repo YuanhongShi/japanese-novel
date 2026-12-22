@@ -19,6 +19,7 @@ import { useApp } from '../context/AppContext';
 import { extractSentences, hasRubyAnnotations } from '../utils/ruby';
 import { ReaderCanvas } from '../components/ReaderCanvas';
 import { LookupModal } from '../components/LookupModal';
+import { NotesModal } from '../components/NotesModal';
 import { ReaderSettingsSheet } from '../components/ReaderSettingsSheet';
 import { speakJapanese, speakSentenceQueue, stopSpeaking } from '../services/tts';
 import { generateFuriganaOnServer } from '../services/api';
@@ -35,6 +36,7 @@ export const ReaderScreen: React.FC<Props> = ({
   onNavigateSettings,
 }) => {
   const {
+    notes,
     settings,
     serverOnline,
     updateBookProgress,
@@ -65,6 +67,20 @@ export const ReaderScreen: React.FC<Props> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
   const [furiganaLoading, setFuriganaLoading] = useState(false);
+  const [notesModalState, setNotesModalState] = useState<{
+    visible: boolean;
+    initialQuote: string;
+    initialCompose: boolean;
+  }>({ visible: false, initialQuote: '', initialCompose: false });
+  const [jumpTarget, setJumpTarget] = useState<{
+    progress: number;
+    token: number;
+  } | null>(null);
+
+  const bookNoteCount = useMemo(
+    () => notes.filter((n) => n.bookId === book.id).length,
+    [notes, book.id]
+  );
 
   // Audiobook TTS state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -236,6 +252,24 @@ export const ReaderScreen: React.FC<Props> = ({
     [book.id, toggleBookFinished]
   );
 
+  const handleJumpToNote = useCallback(
+    (targetChapterIndex: number, targetProgress: number) => {
+      const clampedCh = Math.min(
+        Math.max(targetChapterIndex, 0),
+        Math.max(book.chapters.length - 1, 0)
+      );
+      const clampedProg = Math.min(1, Math.max(0, targetProgress || 0));
+      liveProgressRef.current = clampedProg;
+      setDisplayPercent(Math.round(clampedProg * 100));
+      updateBookProgress(book.id, clampedCh, clampedProg);
+
+      if (clampedCh === chapterIndex) {
+        setJumpTarget({ progress: clampedProg, token: Date.now() });
+      }
+    },
+    [book.id, book.chapters.length, chapterIndex, updateBookProgress]
+  );
+
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top', 'bottom']}>
       {/* Top Reader Toolbar */}
@@ -288,6 +322,28 @@ export const ReaderScreen: React.FC<Props> = ({
           </Pressable>
         ) : null}
 
+        <Pressable
+          style={styles.iconBtn}
+          onPress={() =>
+            setNotesModalState({
+              visible: true,
+              initialQuote: '',
+              initialCompose: false,
+            })
+          }
+        >
+          <View style={{ position: 'relative' }}>
+            <Ionicons name="create-outline" size={21} color={palette.text} />
+            {bookNoteCount > 0 ? (
+              <View style={styles.noteCountBadge}>
+                <Text style={styles.noteCountText}>
+                  {bookNoteCount > 9 ? '9+' : bookNoteCount}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </Pressable>
+
         <Pressable style={styles.iconBtn} onPress={() => setTocOpen(true)}>
           <Ionicons name="list-outline" size={21} color={palette.text} />
         </Pressable>
@@ -318,12 +374,20 @@ export const ReaderScreen: React.FC<Props> = ({
           settings={readerSettings}
           speakingSentenceIndex={speakingIdx}
           initialScrollProgress={initialChapterProgress}
+          jumpTarget={jumpTarget}
           isLastChapter={isLastChapter}
           isFinished={Boolean(book.isFinished)}
           onToggleFinished={handleToggleFinished}
           onNextChapter={() => goToChapter(chapterIndex + 1)}
           onScrollProgress={handleScrollProgress}
           onSpeak={(txt) => speakJapanese(txt, readerSettings.ttsRate)}
+          onAddNote={(quote) =>
+            setNotesModalState({
+              visible: true,
+              initialQuote: quote,
+              initialCompose: true,
+            })
+          }
           onLookup={(selectedText, ctx, sentIdx) => {
             if (typeof sentIdx === 'number') {
               setLastTappedSentenceIdx(sentIdx);
@@ -410,6 +474,22 @@ export const ReaderScreen: React.FC<Props> = ({
         onOpenSettings={onNavigateSettings}
       />
 
+      {/* Reading Notes Modal */}
+      <NotesModal
+        visible={notesModalState.visible}
+        bookId={book.id}
+        bookTitle={book.title}
+        chapterIndex={chapterIndex}
+        chapterTitle={currentChapter?.title || `第 ${chapterIndex + 1} 章`}
+        scrollProgress={liveProgressRef.current}
+        initialQuote={notesModalState.initialQuote}
+        initialCompose={notesModalState.initialCompose}
+        onJumpToPosition={handleJumpToNote}
+        onClose={() =>
+          setNotesModalState((s) => ({ ...s, visible: false, initialCompose: false, initialQuote: '' }))
+        }
+      />
+
       {/* Reader Typography & Furigana Settings Sheet */}
       <ReaderSettingsSheet
         visible={settingsOpen}
@@ -479,6 +559,23 @@ const styles = StyleSheet.create({
   iconBtn: {
     padding: 6,
     borderRadius: 8,
+  },
+  noteCountBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -6,
+    minWidth: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: APP_COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  noteCountText: {
+    color: '#FFF',
+    fontSize: 9,
+    fontWeight: '800',
   },
   titleBlock: {
     flex: 1,

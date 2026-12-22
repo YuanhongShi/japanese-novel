@@ -18,12 +18,14 @@ interface Props {
   settings: ReaderSettings;
   speakingSentenceIndex: number | null;
   initialScrollProgress: number;
+  jumpTarget?: { progress: number; token: number } | null;
   isLastChapter: boolean;
   isFinished: boolean;
   onToggleFinished: (finished: boolean) => void;
   onNextChapter: () => void;
   onScrollProgress?: (progress: number) => void;
   onLookup: (text: string, context: string, sentenceIndex?: number) => void;
+  onAddNote?: (quote: string, context: string) => void;
   onSpeak?: (text: string) => void;
 }
 
@@ -41,12 +43,14 @@ export const ReaderCanvas: React.FC<Props> = ({
   settings,
   speakingSentenceIndex,
   initialScrollProgress,
+  jumpTarget,
   isLastChapter,
   isFinished,
   onToggleFinished,
   onNextChapter,
   onScrollProgress,
   onLookup,
+  onAddNote,
   onSpeak,
 }) => {
   const palette = READER_THEMES[settings.theme];
@@ -108,6 +112,15 @@ export const ReaderCanvas: React.FC<Props> = ({
     }
   }, [isFinished]);
 
+  // Smoothly jump to a saved note position within the current chapter on Native WebView
+  useEffect(() => {
+    if (Platform.OS !== 'web' && jumpTarget && webViewRef.current) {
+      webViewRef.current.injectJavaScript(
+        `window.jumpToProgress && window.jumpToProgress(${Number(jumpTarget.progress) || 0}); true;`
+      );
+    }
+  }, [jumpTarget]);
+
   // Native iOS / Android path
   if (Platform.OS !== 'web') {
     return (
@@ -126,6 +139,8 @@ export const ReaderCanvas: React.FC<Props> = ({
               const payload = JSON.parse(event.nativeEvent.data);
               if (payload?.type === 'lookup' && payload.text) {
                 onLookup(payload.text, payload.context || payload.text, payload.sentenceIndex);
+              } else if (payload?.type === 'note' && payload.text) {
+                onAddNote?.(payload.text, payload.context || payload.text);
               } else if (payload?.type === 'speak' && payload.text) {
                 onSpeak?.(payload.text);
               } else if (payload?.type === 'progress' && typeof payload.progress === 'number') {
@@ -153,12 +168,14 @@ export const ReaderCanvas: React.FC<Props> = ({
       settings={settings}
       speakingSentenceIndex={speakingSentenceIndex}
       initialScrollProgress={stableInitialProgress}
+      jumpTarget={jumpTarget}
       isLastChapter={isLastChapter}
       isFinished={isFinished}
       onToggleFinished={onToggleFinished}
       onNextChapter={onNextChapter}
       onScrollProgress={onScrollProgress}
       onLookup={onLookup}
+      onAddNote={onAddNote}
       onSpeak={onSpeak}
     />
   );
@@ -171,12 +188,14 @@ const WebJapaneseReader: React.FC<Props> = ({
   settings,
   speakingSentenceIndex,
   initialScrollProgress,
+  jumpTarget,
   isLastChapter,
   isFinished,
   onToggleFinished,
   onNextChapter,
   onScrollProgress,
   onLookup,
+  onAddNote,
   onSpeak,
 }) => {
   const palette = READER_THEMES[settings.theme];
@@ -228,6 +247,20 @@ const WebJapaneseReader: React.FC<Props> = ({
       }, 80);
     });
   }, [chapterKey, isVertical, initialScrollProgress]);
+
+  // Smooth jump within same chapter on Web
+  useEffect(() => {
+    if (!jumpTarget || !scrollContainerRef.current) return;
+    const node = scrollContainerRef.current;
+    const p = Math.min(1, Math.max(0, jumpTarget.progress || 0));
+    if (isVertical) {
+      const maxX = Math.max(node.scrollWidth - node.clientWidth, 0);
+      node.scrollLeft = -Math.round(p * maxX);
+    } else {
+      const maxY = Math.max(node.scrollHeight - node.clientHeight, 0);
+      node.scrollTop = Math.round(p * maxY);
+    }
+  }, [jumpTarget, isVertical]);
 
   const handleWebScroll = () => {
     if (restoringRef.current || !scrollContainerRef.current) return;
@@ -551,8 +584,20 @@ const WebJapaneseReader: React.FC<Props> = ({
               setSelectionInfo(null);
             }}
           >
-            <Text style={styles.selectionFabText}>解释所选</Text>
+            <Text style={styles.selectionFabText}>解释</Text>
           </Pressable>
+          {onAddNote ? (
+            <Pressable
+              style={styles.selectionSecondaryBtn}
+              onPress={() => {
+                onAddNote(selectionInfo.text, selectionInfo.context);
+                window.getSelection()?.removeAllRanges();
+                setSelectionInfo(null);
+              }}
+            >
+              <Text style={styles.selectionFabText}>笔记</Text>
+            </Pressable>
+          ) : null}
           {onSpeak ? (
             <Pressable
               style={styles.selectionSecondaryBtn}

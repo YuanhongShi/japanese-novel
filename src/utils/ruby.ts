@@ -484,7 +484,8 @@ export function buildReaderHtml(params: {
   </div>
   <div id="selection-bar">
     <span id="selection-preview"></span>
-    <button id="btn-lookup" class="sel-btn">解释所选</button>
+    <button id="btn-lookup" class="sel-btn">解释</button>
+    <button id="btn-note" class="sel-btn" style="background:rgba(255,255,255,0.16);color:#fff;">笔记</button>
     <button id="btn-speak" class="sel-btn">朗读</button>
     <button id="btn-clear" class="sel-btn">✕</button>
   </div>
@@ -495,6 +496,7 @@ export function buildReaderHtml(params: {
       const bar = document.getElementById('selection-bar');
       const preview = document.getElementById('selection-preview');
       const btnLookup = document.getElementById('btn-lookup');
+      const btnNote = document.getElementById('btn-note');
       const btnSpeak = document.getElementById('btn-speak');
       const btnClear = document.getElementById('btn-clear');
       const handleStart = document.getElementById('handle-start');
@@ -838,6 +840,21 @@ export function buildReaderHtml(params: {
         clearSelection();
       });
 
+      if (btnNote) {
+        btnNote.addEventListener('click', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const data = getSelectedData();
+          if (!data) return;
+          post({
+            type: 'note',
+            text: data.text,
+            context: data.context
+          });
+          clearSelection();
+        });
+      }
+
       btnSpeak.addEventListener('click', function(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -989,6 +1006,14 @@ export function buildReaderHtml(params: {
       window.reportProgressNow = function() {
         isRestoring = false;
         emitProgress();
+      };
+      window.jumpToProgress = function(p) {
+        isRestoring = true;
+        applyProgress(Number(p) || 0);
+        setTimeout(function() {
+          isRestoring = false;
+          emitProgress();
+        }, 180);
       };
 
       // Detect vertical-rl scrollLeft polarity and restore saved position once layout settles

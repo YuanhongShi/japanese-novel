@@ -27,8 +27,18 @@ import { speakJapanese } from '../services/tts';
 type FilterType = 'all' | 'due' | 'new' | 'learning' | 'mastered';
 
 export const VocabScreen: React.FC = () => {
-  const { vocab, settings, reviewVocabCard, deleteVocabCard } = useApp();
+  const {
+    vocab,
+    notes,
+    settings,
+    reviewVocabCard,
+    deleteVocabCard,
+    deleteNote,
+    openBookAt,
+  } = useApp();
+  const [section, setSection] = useState<'vocab' | 'notes'>('vocab');
   const [search, setSearch] = useState('');
+  const [noteSearch, setNoteSearch] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
 
   // Flashcard SRS Review Mode
@@ -67,6 +77,21 @@ export const VocabScreen: React.FC = () => {
       );
     });
   }, [vocab, search, filter]);
+
+  const filteredNotes = useMemo(() => {
+    const q = noteSearch.trim().toLowerCase();
+    return [...notes]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter((n) => {
+        if (!q) return true;
+        return (
+          n.content.toLowerCase().includes(q) ||
+          (n.quote || '').toLowerCase().includes(q) ||
+          n.bookTitle.toLowerCase().includes(q) ||
+          (n.tag || '').toLowerCase().includes(q)
+        );
+      });
+  }, [notes, noteSearch]);
 
   const startReview = (cards: VocabCard[]) => {
     if (cards.length === 0) return;
@@ -270,16 +295,144 @@ export const VocabScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.pageTitle}>生词本与复习</Text>
-            <Text style={styles.pageSub}>基于 SM-2 记忆曲线间隔重复 · 支持导出 Anki</Text>
+            <Text style={styles.pageTitle}>
+              {section === 'vocab' ? '生词本与复习' : '读书心得笔记'}
+            </Text>
+            <Text style={styles.pageSub}>
+              {section === 'vocab'
+                ? '基于 SM-2 记忆曲线间隔重复 · 支持导出 Anki'
+                : '记录每段阅读感悟 · 点击「回到此处」直达原文位置'}
+            </Text>
           </View>
-          <Pressable style={styles.ankiBtn} onPress={handleExportAnki}>
-            <Ionicons name="download-outline" size={16} color={APP_COLORS.indigo} />
-            <Text style={styles.ankiBtnText}>导出 Anki</Text>
+          {section === 'vocab' ? (
+            <Pressable style={styles.ankiBtn} onPress={handleExportAnki}>
+              <Ionicons name="download-outline" size={16} color={APP_COLORS.indigo} />
+              <Text style={styles.ankiBtnText}>导出 Anki</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* Top Section Switcher: Vocabulary vs Reading Notes */}
+        <View style={styles.topSegment}>
+          <Pressable
+            style={[
+              styles.topSegmentBtn,
+              section === 'vocab' && styles.topSegmentBtnActive,
+            ]}
+            onPress={() => setSection('vocab')}
+          >
+            <Text
+              style={[
+                styles.topSegmentText,
+                section === 'vocab' && styles.topSegmentTextActive,
+              ]}
+            >
+              生词复习（{vocab.length}）
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.topSegmentBtn,
+              section === 'notes' && styles.topSegmentBtnActive,
+            ]}
+            onPress={() => setSection('notes')}
+          >
+            <Text
+              style={[
+                styles.topSegmentText,
+                section === 'notes' && styles.topSegmentTextActive,
+              ]}
+            >
+              读书笔记（{notes.length}）
+            </Text>
           </Pressable>
         </View>
 
-        {/* SRS Overview Banner */}
+        {section === 'notes' ? (
+          <View>
+            <View style={styles.searchBar}>
+              <Ionicons name="search" size={17} color={APP_COLORS.inkTertiary} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="搜索笔记内容、摘录原文、书名或标签…"
+                placeholderTextColor={APP_COLORS.inkTertiary}
+                value={noteSearch}
+                onChangeText={setNoteSearch}
+              />
+            </View>
+
+            {filteredNotes.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Ionicons name="create-outline" size={38} color={APP_COLORS.inkTertiary} />
+                <Text style={styles.emptyTitle}>
+                  {notes.length === 0 ? '还没有读书心得笔记' : '没有匹配的笔记'}
+                </Text>
+                <Text style={styles.emptyDesc}>
+                  阅读小说时，点右上角「笔记」图标可在当前位置记录心得，或长按拖选句子后点「笔记」摘录感悟。
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                {filteredNotes.map((note) => (
+                  <View key={note.id} style={styles.wordCard}>
+                    <View style={styles.wordCardTop}>
+                      <View style={styles.wordLeft}>
+                        {note.tag ? (
+                          <View style={styles.jlptBadge}>
+                            <Text style={styles.jlptText}>{note.tag}</Text>
+                          </View>
+                        ) : null}
+                        <Text style={styles.noteBookBadge} numberOfLines={1}>
+                          《{note.bookTitle}》· {note.chapterTitle} ·{' '}
+                          {Math.round((note.scrollProgress || 0) * 100)}%
+                        </Text>
+                      </View>
+                      <Pressable
+                        style={styles.smallIconBtn}
+                        onPress={() => deleteNote(note.id)}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={16}
+                          color={APP_COLORS.inkTertiary}
+                        />
+                      </Pressable>
+                    </View>
+
+                    {note.quote ? (
+                      <Pressable
+                        onPress={() =>
+                          speakJapanese(note.quote || '', settings.reader.ttsRate)
+                        }
+                      >
+                        <Text style={styles.wordContext}>「{note.quote}」</Text>
+                      </Pressable>
+                    ) : null}
+
+                    <Text style={styles.noteBodyText}>{note.content}</Text>
+
+                    <View style={styles.wordFooter}>
+                      <Text style={styles.wordSource}>
+                        {new Date(note.updatedAt).toLocaleString()}
+                      </Text>
+                      <Pressable
+                        style={styles.jumpNotePill}
+                        onPress={() =>
+                          openBookAt(note.bookId, note.chapterIndex, note.scrollProgress)
+                        }
+                      >
+                        <Ionicons name="locate-outline" size={13} color={APP_COLORS.accent} />
+                        <Text style={styles.jumpNotePillText}>回到此处</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : (
+          <View>
+            {/* SRS Overview Banner */}
         <View style={styles.srsBanner}>
           <View style={styles.srsStats}>
             <View style={styles.srsStatItem}>
@@ -443,6 +596,8 @@ export const VocabScreen: React.FC = () => {
                 </View>
               );
             })}
+          </View>
+        )}
           </View>
         )}
       </ScrollView>
@@ -1062,5 +1217,55 @@ const styles = StyleSheet.create({
     color: APP_COLORS.ink,
     fontSize: 13,
     fontWeight: '700',
+  },
+  topSegment: {
+    flexDirection: 'row',
+    backgroundColor: APP_COLORS.surfaceMuted,
+    padding: 4,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  topSegmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  topSegmentBtnActive: {
+    backgroundColor: APP_COLORS.surface,
+  },
+  topSegmentText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: APP_COLORS.inkSecondary,
+  },
+  topSegmentTextActive: {
+    color: APP_COLORS.ink,
+    fontWeight: '700',
+  },
+  noteBookBadge: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: APP_COLORS.indigo,
+    flexShrink: 1,
+  },
+  noteBodyText: {
+    fontSize: 14,
+    color: APP_COLORS.ink,
+    lineHeight: 21,
+  },
+  jumpNotePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: APP_COLORS.accentSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  jumpNotePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: APP_COLORS.accent,
   },
 });

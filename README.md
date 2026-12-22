@@ -30,7 +30,7 @@
 ## 快速启动
 
 ```bash
-cd /Users/angelashi/Desktop/Projects/japanese-novel
+cd project folder
 
 # 同时启动配套日语解析服务 (3001) + Expo（手机装 Expo Go 扫码即可体验）
 npm run dev
