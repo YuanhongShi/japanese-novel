@@ -22,7 +22,7 @@ import { LookupModal } from '../components/LookupModal';
 import { NotesModal } from '../components/NotesModal';
 import { ReaderSettingsSheet } from '../components/ReaderSettingsSheet';
 import { speakJapanese, speakSentenceQueue, stopSpeaking } from '../services/tts';
-import { generateFuriganaOnServer } from '../services/api';
+import { fetchKakuyomuNovelContent, generateFurigana } from '../services/api';
 
 interface Props {
   book: Book;
@@ -41,6 +41,8 @@ export const ReaderScreen: React.FC<Props> = ({
     serverOnline,
     updateBookProgress,
     toggleBookFinished,
+    toggleBookFavorite,
+    appendBookChapters,
     updateChapterContent,
     updateReaderSettings,
   } = useApp();
@@ -67,11 +69,20 @@ export const ReaderScreen: React.FC<Props> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
   const [furiganaLoading, setFuriganaLoading] = useState(false);
+  const [appendingChapters, setAppendingChapters] = useState(false);
   const [notesModalState, setNotesModalState] = useState<{
     visible: boolean;
     initialQuote: string;
+    initialStartUnit?: number;
+    initialEndUnit?: number;
     initialCompose: boolean;
-  }>({ visible: false, initialQuote: '', initialCompose: false });
+    initialEditNoteId: string | null;
+  }>({
+    visible: false,
+    initialQuote: '',
+    initialCompose: false,
+    initialEditNoteId: null,
+  });
   const [jumpTarget, setJumpTarget] = useState<{
     progress: number;
     token: number;
@@ -80,6 +91,21 @@ export const ReaderScreen: React.FC<Props> = ({
   const bookNoteCount = useMemo(
     () => notes.filter((n) => n.bookId === book.id).length,
     [notes, book.id]
+  );
+
+  const chapterNoteHighlights = useMemo(
+    () =>
+      notes
+        .filter((n) => n.bookId === book.id && n.chapterIndex === chapterIndex)
+        .map((n) => ({
+          id: n.id,
+          quote: n.quote,
+          startUnit: n.startUnit,
+          endUnit: n.endUnit,
+          scrollProgress: n.scrollProgress,
+          tag: n.tag,
+        })),
+    [notes, book.id, chapterIndex]
   );
 
   // Audiobook TTS state
@@ -213,18 +239,19 @@ export const ReaderScreen: React.FC<Props> = ({
 
   const handleAutoFurigana = async () => {
     if (!currentChapter) return;
-    if (!serverOnline) {
+    if (!serverOnline && settings.llmProvider === 'none') {
       const msg =
-        '自动标注振假名需要运行本地配套服务（npm run server），它内置 Kuromoji 日语形态素引擎，可为任意 PDF/TXT 自动标注准确假名。';
+        '请先在「设置」中配置 AI 大模型（如 DeepSeek / Gemini / OpenAI），即可在手机直连模式下自动为章节标注振假名。';
       if (Platform.OS === 'web') window.alert(msg);
-      else Alert.alert('需要连接配套服务', msg);
+      else Alert.alert('需要配置 AI 大模型', msg);
       return;
     }
 
     setFuriganaLoading(true);
     try {
-      const annotated = await generateFuriganaOnServer(
-        settings.serverUrl,
+      const annotated = await generateFurigana(
+        settings,
+        serverOnline,
         currentChapter.content
       );
       updateChapterContent(book.id, currentChapter.id, annotated, true);
@@ -241,6 +268,78 @@ export const ReaderScreen: React.FC<Props> = ({
   const chapterHasRuby = hasRubyAnnotations(currentChapter?.content || '');
   const isLastChapter = chapterIndex >= book.chapters.length - 1;
 
+  // Detect Kakuyomu work ID from sourceUrl so even previously imported web novels can append chapters
+  const kakuyomuWorkId = useMemo(() => {
+    const match = book.sourceUrl?.match(/kakuyomu\.jp\/works\/(\d+)/i);
+    return match?.[1] || null;
+  }, [book.sourceUrl]);
+
+  const allDownloadedAndCompleted =
+    book.serialStatus === 'completed' &&
+    typeof book.totalEpisodes === 'number' &&
+    book.totalEpisodes > 0 &&
+    book.chapters.length >= book.totalEpisodes;
+
+  const canAppendMore = Boolean(kakuyomuWorkId) && !allDownloadedAndCompleted;
+
+  const appendLabel = useMemo(() => {
+    if (book.totalEpisodes && book.chapters.length < book.totalEpisodes) {
+      const remaining = book.totalEpisodes - book.chapters.length;
+      const batch = Math.min(5, remaining);
+      return `＋ 追加后续 ${batch} 章（已下 ${book.chapters.length}/${book.totalEpisodes} 话）`;
+    }
+    return `＋ 检查并追加最新章节（当前 ${book.chapters.length} 话）`;
+  }, [book.chapters.length, book.totalEpisodes]);
+
+  const handleAppendChapters = useCallback(async () => {
+    if (!kakuyomuWorkId || appendingChapters) return;
+    setAppendingChapters(true);
+    try {
+      const startIndex = book.chapters.length;
+      const fetched = await fetchKakuyomuNovelContent(
+        settings.serverUrl,
+        kakuyomuWorkId,
+        5,
+        startIndex
+      );
+      if (fetched.chapters.length > 0) {
+        appendBookChapters(
+          book.id,
+          fetched.chapters,
+          fetched.totalEpisodes,
+          fetched.serialStatus
+        );
+        setResumeToast(
+          `已追加 ${fetched.chapters.length} 章（第 ${startIndex + 1}～${
+            startIndex + fetched.chapters.length
+          } 话）`
+        );
+      } else {
+        // Still update totalEpisodes & serialStatus even if no new chapters exist
+        appendBookChapters(book.id, [], fetched.totalEpisodes, fetched.serialStatus);
+        setResumeToast(
+          fetched.serialStatus === 'completed'
+            ? '全书已完结，已同步全部章节'
+            : '已是最新章节，暂无更多更新'
+        );
+      }
+      setTimeout(() => setResumeToast(null), 2600);
+    } catch (err: any) {
+      const msg = err?.message || '获取后续章节失败，请检查网络连接';
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('追加失败', msg);
+    } finally {
+      setAppendingChapters(false);
+    }
+  }, [
+    kakuyomuWorkId,
+    appendingChapters,
+    book.id,
+    book.chapters.length,
+    settings.serverUrl,
+    appendBookChapters,
+  ]);
+
   const handleToggleFinished = useCallback(
     (finished: boolean) => {
       toggleBookFinished(book.id, finished);
@@ -251,6 +350,13 @@ export const ReaderScreen: React.FC<Props> = ({
     },
     [book.id, toggleBookFinished]
   );
+
+  const handleToggleFavorite = useCallback(() => {
+    const nextVal = !book.isFavorite;
+    toggleBookFavorite(book.id, nextVal);
+    setResumeToast(nextVal ? '已加星标，收录到书架「最爱」' : '已取消最爱星标');
+    setTimeout(() => setResumeToast(null), 2200);
+  }, [book.id, book.isFavorite, toggleBookFavorite]);
 
   const handleJumpToNote = useCallback(
     (targetChapterIndex: number, targetProgress: number) => {
@@ -322,13 +428,24 @@ export const ReaderScreen: React.FC<Props> = ({
           </Pressable>
         ) : null}
 
+        <Pressable style={styles.iconBtn} onPress={handleToggleFavorite}>
+          <Ionicons
+            name={book.isFavorite ? 'star' : 'star-outline'}
+            size={20}
+            color={book.isFavorite ? '#D99B26' : palette.text}
+          />
+        </Pressable>
+
         <Pressable
           style={styles.iconBtn}
           onPress={() =>
             setNotesModalState({
               visible: true,
               initialQuote: '',
+              initialStartUnit: undefined,
+              initialEndUnit: undefined,
               initialCompose: false,
+              initialEditNoteId: null,
             })
           }
         >
@@ -375,17 +492,41 @@ export const ReaderScreen: React.FC<Props> = ({
           speakingSentenceIndex={speakingIdx}
           initialScrollProgress={initialChapterProgress}
           jumpTarget={jumpTarget}
+          noteHighlights={chapterNoteHighlights}
           isLastChapter={isLastChapter}
           isFinished={Boolean(book.isFinished)}
+          canAppendChapters={canAppendMore}
+          appendingChapters={appendingChapters}
+          appendLabel={appendLabel}
+          onAppendChapters={handleAppendChapters}
           onToggleFinished={handleToggleFinished}
           onNextChapter={() => goToChapter(chapterIndex + 1)}
           onScrollProgress={handleScrollProgress}
-          onSpeak={(txt) => speakJapanese(txt, readerSettings.ttsRate)}
-          onAddNote={(quote) =>
+          onSpeak={(txt) => {
+            if (isPlaying) {
+              setIsPlaying(false);
+              setSpeakingIdx(null);
+            }
+            speakJapanese(txt, readerSettings.ttsRate);
+          }}
+          onAddNote={(quote, _ctx, startUnit, endUnit) =>
             setNotesModalState({
               visible: true,
               initialQuote: quote,
+              initialStartUnit: startUnit,
+              initialEndUnit: endUnit,
               initialCompose: true,
+              initialEditNoteId: null,
+            })
+          }
+          onOpenNote={(noteId) =>
+            setNotesModalState({
+              visible: true,
+              initialQuote: '',
+              initialStartUnit: undefined,
+              initialEndUnit: undefined,
+              initialCompose: false,
+              initialEditNoteId: noteId,
             })
           }
           onLookup={(selectedText, ctx, sentIdx) => {
@@ -483,10 +624,20 @@ export const ReaderScreen: React.FC<Props> = ({
         chapterTitle={currentChapter?.title || `第 ${chapterIndex + 1} 章`}
         scrollProgress={liveProgressRef.current}
         initialQuote={notesModalState.initialQuote}
+        initialStartUnit={notesModalState.initialStartUnit}
+        initialEndUnit={notesModalState.initialEndUnit}
         initialCompose={notesModalState.initialCompose}
+        initialEditNoteId={notesModalState.initialEditNoteId}
         onJumpToPosition={handleJumpToNote}
         onClose={() =>
-          setNotesModalState((s) => ({ ...s, visible: false, initialCompose: false, initialQuote: '' }))
+          setNotesModalState({
+            visible: false,
+            initialCompose: false,
+            initialQuote: '',
+            initialStartUnit: undefined,
+            initialEndUnit: undefined,
+            initialEditNoteId: null,
+          })
         }
       />
 
@@ -507,10 +658,18 @@ export const ReaderScreen: React.FC<Props> = ({
         animationType="slide"
         onRequestClose={() => setTocOpen(false)}
       >
-        <Pressable style={styles.tocBackdrop} onPress={() => setTocOpen(false)}>
-          <Pressable style={styles.tocSheet} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.tocBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setTocOpen(false)} />
+          <View style={styles.tocSheet}>
             <View style={styles.tocHeader}>
-              <Text style={styles.tocTitle}>目录 ({book.chapters.length} 章)</Text>
+              <Text style={styles.tocTitle}>
+                目录 ({book.chapters.length}
+                {book.totalEpisodes ? `/${book.totalEpisodes}` : ''} 章
+                {book.serialStatus
+                  ? ` · ${book.serialStatus === 'completed' ? '已完结' : '连载中'}`
+                  : ''}
+                )
+              </Text>
               <Pressable onPress={() => setTocOpen(false)}>
                 <Ionicons name="close" size={22} color={APP_COLORS.inkSecondary} />
               </Pressable>
@@ -537,8 +696,24 @@ export const ReaderScreen: React.FC<Props> = ({
                 );
               })}
             </ScrollView>
-          </Pressable>
-        </Pressable>
+            {canAppendMore ? (
+              <Pressable
+                style={[styles.tocAppendBtn, appendingChapters && { opacity: 0.65 }]}
+                onPress={handleAppendChapters}
+                disabled={appendingChapters}
+              >
+                {appendingChapters ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <Ionicons name="cloud-download-outline" size={16} color="#FFF" />
+                )}
+                <Text style={styles.tocAppendBtnText}>
+                  {appendingChapters ? '正在获取后续章节…' : appendLabel}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -717,6 +892,21 @@ const styles = StyleSheet.create({
   },
   tocItemTextActive: {
     color: APP_COLORS.accent,
+    fontWeight: '700',
+  },
+  tocAppendBtn: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: APP_COLORS.indigo,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  tocAppendBtnText: {
+    color: '#FFF',
+    fontSize: 13,
     fontWeight: '700',
   },
 });

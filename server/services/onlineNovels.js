@@ -413,13 +413,21 @@ const KAKUYOMU_UA =
  * Search or browse ranked free Japanese web novels on カクヨム (Kakuyomu).
  */
 export async function searchKakuyomu({ query = '', genre = 'all', limit = 20 } = {}) {
-  const safeGenres = new Set(['all', 'sf', 'fantasy', 'love_story', 'mystery', 'drama', 'horror']);
+  const safeGenres = new Set(['all', 'completed', 'sf', 'fantasy', 'love_story', 'mystery', 'drama', 'horror']);
   const chosenGenre = safeGenres.has(genre) ? genre : 'all';
 
-  const url =
-    query && query.trim()
-      ? `https://kakuyomu.jp/search?q=${encodeURIComponent(query.trim())}`
-      : `https://kakuyomu.jp/rankings/${chosenGenre}/weekly?work_variation=long`;
+  let url = '';
+  if (chosenGenre === 'completed') {
+    url =
+      query && query.trim()
+        ? `https://kakuyomu.jp/search?q=${encodeURIComponent(query.trim())}&serial_status=completed&order=weekly_ranking`
+        : 'https://kakuyomu.jp/search?serial_status=completed&order=weekly_ranking';
+  } else {
+    url =
+      query && query.trim()
+        ? `https://kakuyomu.jp/search?q=${encodeURIComponent(query.trim())}`
+        : `https://kakuyomu.jp/rankings/${chosenGenre}/weekly?work_variation=long`;
+  }
 
   const res = await fetch(url, {
     headers: { 'User-Agent': KAKUYOMU_UA },
@@ -464,6 +472,7 @@ export async function searchKakuyomu({ query = '', genre = 'all', limit = 20 } =
       keywords: Array.isArray(w.tagLabels) ? w.tagLabels.slice(0, 4) : [],
       episodeCount: Number(w.publicEpisodeCount || 0),
       length: Number(w.totalCharacterCount || 0),
+      serialStatus: w.serialStatus === 'COMPLETED' ? 'completed' : 'ongoing',
       url: `https://kakuyomu.jp/works/${w.id}`,
     });
 
@@ -476,7 +485,7 @@ export async function searchKakuyomu({ query = '', genre = 'all', limit = 20 } =
 /**
  * Fetch chapters of a Kakuyomu free web novel, preserving native <ruby> furigana.
  */
-export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5) {
+export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5, startIndex = 0) {
   const workId = String(workIdRaw || '').replace(/[^0-9]/g, '');
   if (!workId) throw new Error('无效的カクヨム作品 ID');
 
@@ -529,7 +538,9 @@ export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5) {
     }
   }
 
-  const toFetch = episodeList.slice(0, Math.min(Number(maxChapters) || 5, 10));
+  const safeStart = Math.max(0, Number(startIndex) || 0);
+  const safeCount = Math.min(Math.max(Number(maxChapters) || 5, 1), 10);
+  const toFetch = episodeList.slice(safeStart, safeStart + safeCount);
   const chapters = [];
 
   for (let i = 0; i < toFetch.length; i++) {
@@ -546,7 +557,7 @@ export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5) {
       const content = htmlToAozoraText(bodyHtml);
       if (content) {
         chapters.push({
-          id: `ch-${i + 1}`,
+          id: `ch-${safeStart + i + 1}`,
           title: ep.title,
           content,
         });
@@ -556,7 +567,7 @@ export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5) {
     }
   }
 
-  if (chapters.length === 0) {
+  if (chapters.length === 0 && safeStart === 0) {
     throw new Error('未能提取到该作品的章节正文');
   }
 
@@ -567,6 +578,7 @@ export async function fetchKakuyomuNovel(workIdRaw, maxChapters = 5) {
     sourceUrl: workUrl,
     summary,
     totalEpisodes: episodeList.length,
+    serialStatus: workObj?.serialStatus === 'COMPLETED' ? 'completed' : 'ongoing',
     accentColor: '#3A5A78',
     chapters,
   };

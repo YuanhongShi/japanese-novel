@@ -17,6 +17,7 @@ import { APP_COLORS, COVER_PALETTE } from '../constants/theme';
 import { Book } from '../types';
 import { useApp } from '../context/AppContext';
 import { uploadFileToServer } from '../services/api';
+import { decodeJapaneseBytes } from '../services/directNovels';
 import { parseEpubClientSide, splitTextToChapters } from '../utils/clientParser';
 
 interface Props {
@@ -126,14 +127,16 @@ export const ImportModal: React.FC<Props> = ({ visible, onClose, onImported }) =
         return;
       }
 
-      // TXT client-side parse
+      // TXT client-side parse (supports UTF-8 & Shift-JIS offline on iPhone!)
       let rawText = '';
       if (Platform.OS === 'web') {
         const resp = await fetch(asset.uri);
-        rawText = await resp.text();
+        const buf = await resp.arrayBuffer();
+        rawText = decodeJapaneseBytes(new Uint8Array(buf));
       } else {
         const localFile = new ExpoFile(asset.uri);
-        rawText = await localFile.text();
+        const bytes = await localFile.bytes();
+        rawText = decodeJapaneseBytes(bytes);
       }
 
       const chapters = splitTextToChapters(rawText, '第 1 章');
@@ -248,13 +251,18 @@ export const ImportModal: React.FC<Props> = ({ visible, onClose, onImported }) =
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: serverOnline ? APP_COLORS.matcha : APP_COLORS.gold },
+                    {
+                      backgroundColor:
+                        serverOnline || Platform.OS !== 'web'
+                          ? APP_COLORS.matcha
+                          : APP_COLORS.gold,
+                    },
                   ]}
                 />
                 <Text style={styles.statusText}>
                   {serverOnline
-                    ? '配套解析服务已连接：PDF / EPUB / TXT / Shift-JIS 全支持'
-                    : '离线模式：支持 EPUB 与 UTF-8 TXT（解析 PDF 请运行 npm run server）'}
+                    ? '已连接解析服务：PDF / EPUB / TXT 全格式支持'
+                    : '手机离线直连：支持 EPUB 与 TXT（含 Shift-JIS）本机解析；解析 PDF 需在设置配置解析服务'}
                 </Text>
               </View>
             </View>

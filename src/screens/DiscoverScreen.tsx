@@ -13,65 +13,23 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { APP_COLORS } from '../constants/theme';
+import {
+  AOZORA_CATALOG,
+  AOZORA_FEATURED_AUTHORS,
+  AOZORA_GENRES,
+  AozoraFilterMode,
+  filterAozoraCatalog,
+} from '../constants/aozoraCatalog';
 import { FREE_WEB_SOURCES, PAID_BOOKSTORES } from '../constants/bookstores';
 import { useApp } from '../context/AppContext';
 import {
   fetchAozoraNovelContent,
   fetchKakuyomuNovelContent,
-  searchAozoraNovels,
   searchKakuyomuNovels,
 } from '../services/api';
 import { AozoraCatalogItem, Book, SyosetsuItem } from '../types';
 
 type DiscoverTab = 'aozora' | 'kakuyomu' | 'stores';
-
-// Offline fallback preview list if companion server is not running
-const FALLBACK_AOZORA: AozoraCatalogItem[] = [
-  {
-    id: 'aozora-1567',
-    title: '走れメロス',
-    author: '太宰 治',
-    level: 'N2',
-    length: '短編',
-    tags: ['友情', '名作'],
-    summary: '暴君ディオニスに処刑を言い渡されたメロスが親友のため走り抜ける名作。',
-    url: 'https://www.aozora.gr.jp/cards/000035/files/1567_14913.html',
-    accentColor: '#B85042',
-  },
-  {
-    id: 'aozora-301',
-    title: '人間失格',
-    author: '太宰 治',
-    level: 'N2-N1',
-    length: '中編',
-    tags: ['純文学', '超人気'],
-    summary: '「恥の多い生涯を送って来ました」で始まる大庭葉蔵の三つの手記。',
-    url: 'https://www.aozora.gr.jp/cards/000035/files/301_14912.html',
-    accentColor: '#2E4053',
-  },
-  {
-    id: 'aozora-43754',
-    title: '注文の多い料理店',
-    author: '宮沢 賢治',
-    level: 'N3',
-    length: '短編',
-    tags: ['童話', '入門おすすめ'],
-    summary: '山奥で迷った二人の紳士が見つけた不思議な西洋料理店「山猫軒」。',
-    url: 'https://www.aozora.gr.jp/cards/000081/files/43754_17659.html',
-    accentColor: '#355E3B',
-  },
-  {
-    id: 'aozora-121',
-    title: 'ごん狐',
-    author: '新美 南吉',
-    level: 'N4-N3',
-    length: '短編',
-    tags: ['童話', '初心者おすすめ'],
-    summary: 'いたずら好きの子狐ごんと兵十の優しさとすれ違いを描く名作童話。',
-    url: 'https://www.aozora.gr.jp/cards/000121/files/628_14895.html',
-    accentColor: '#C26D3A',
-  },
-];
 
 export const DiscoverScreen: React.FC = () => {
   const { books, settings, serverOnline, refreshServerStatus, addBook, openBook } = useApp();
@@ -94,16 +52,33 @@ export const DiscoverScreen: React.FC = () => {
     );
   };
 
-  // Aozora state
+  // Aozora state (two-level cascading filter: mode -> sub-category)
   const [aozoraQuery, setAozoraQuery] = useState('');
-  const [aozoraList, setAozoraList] = useState<AozoraCatalogItem[]>(FALLBACK_AOZORA);
+  const [aozoraFilterMode, setAozoraFilterMode] = useState<AozoraFilterMode>('all');
+  const [aozoraSubFilter, setAozoraSubFilter] = useState<string>('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const aozoraList = React.useMemo(
+    () => filterAozoraCatalog(aozoraQuery, aozoraFilterMode, aozoraSubFilter),
+    [aozoraQuery, aozoraFilterMode, aozoraSubFilter]
+  );
+
+  const switchAozoraMode = (mode: AozoraFilterMode) => {
+    setAozoraFilterMode(mode);
+    if (mode === 'all') {
+      setAozoraSubFilter('');
+    } else if (mode === 'author') {
+      setAozoraSubFilter(AOZORA_FEATURED_AUTHORS[0]);
+    } else if (mode === 'genre') {
+      setAozoraSubFilter(AOZORA_GENRES[0]);
+    }
+  };
 
   // Kakuyomu state
   const [webNovelQuery, setWebNovelQuery] = useState('');
   const [webNovelGenre, setWebNovelGenre] = useState<
-    'all' | 'sf' | 'fantasy' | 'love_story' | 'mystery'
-  >('all');
+    'completed' | 'all' | 'sf' | 'fantasy' | 'love_story' | 'mystery'
+  >('completed');
   const [webNovelList, setWebNovelList] = useState<SyosetsuItem[]>([]);
   const [webNovelLoading, setWebNovelLoading] = useState(false);
   const [webNovelError, setWebNovelError] = useState('');
@@ -116,23 +91,6 @@ export const DiscoverScreen: React.FC = () => {
   useEffect(() => {
     refreshServerStatus();
   }, [refreshServerStatus]);
-
-  useEffect(() => {
-    if (subTab === 'aozora') {
-      searchAozoraNovels(settings.serverUrl, aozoraQuery)
-        .then((items) => setAozoraList(items))
-        .catch(() => {
-          const q = aozoraQuery.trim().toLowerCase();
-          setAozoraList(
-            q
-              ? FALLBACK_AOZORA.filter(
-                  (i) => i.title.toLowerCase().includes(q) || i.author.toLowerCase().includes(q)
-                )
-              : FALLBACK_AOZORA
-          );
-        });
-    }
-  }, [subTab, aozoraQuery, settings.serverUrl]);
 
   const runKakuyomuSearch = async (q = webNovelQuery, genre = webNovelGenre) => {
     setWebNovelLoading(true);
@@ -159,16 +117,16 @@ export const DiscoverScreen: React.FC = () => {
   const handleDownloadAozora = async (item: AozoraCatalogItem) => {
     setDownloadingId(item.id);
     try {
-      const fetched = await fetchAozoraNovelContent(settings.serverUrl, item.id);
+      const fetched = await fetchAozoraNovelContent(settings.serverUrl, item.id, item.url);
       const book: Book = {
         id: `aozora-${item.id}`,
-        title: fetched.title,
-        author: fetched.author,
+        title: item.title || fetched.title,
+        author: item.author || fetched.author,
         format: 'aozora',
         level: item.level,
-        summary: fetched.summary || item.summary,
-        accentColor: fetched.accentColor || item.accentColor,
-        sourceUrl: fetched.sourceUrl,
+        summary: item.summary || fetched.summary,
+        accentColor: item.accentColor || fetched.accentColor,
+        sourceUrl: fetched.sourceUrl || item.url,
         chapters: fetched.chapters,
         currentChapterIndex: 0,
         scrollProgress: 0,
@@ -199,6 +157,8 @@ export const DiscoverScreen: React.FC = () => {
         summary: fetched.summary || item.summary,
         accentColor: fetched.accentColor || '#3A5A78',
         sourceUrl: fetched.sourceUrl || item.url,
+        totalEpisodes: fetched.totalEpisodes || item.episodeCount || undefined,
+        serialStatus: fetched.serialStatus || item.serialStatus,
         chapters: fetched.chapters,
         currentChapterIndex: 0,
         scrollProgress: 0,
@@ -246,10 +206,10 @@ export const DiscoverScreen: React.FC = () => {
           })}
         </View>
 
-        {!serverOnline && subTab !== 'stores' ? (
+        {Platform.OS === 'web' && !serverOnline && subTab !== 'stores' ? (
           <View style={[styles.errorCard, { marginBottom: 14, padding: 12 }]}>
             <Text style={styles.errorText}>
-              当前未连接到配套解析服务（{settings.serverUrl}）。请确保电脑已启动 server 且手机在同一 Wi-Fi。
+              网页端未连接到配套解析服务（{settings.serverUrl}）。请启动 npm run server。
             </Text>
             <Pressable style={styles.retryBtn} onPress={() => refreshServerStatus()}>
               <Text style={styles.retryBtnText}>重新检测连接</Text>
@@ -264,14 +224,108 @@ export const DiscoverScreen: React.FC = () => {
               <Ionicons name="search" size={18} color={APP_COLORS.inkTertiary} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="搜索书名、作者或难度（如：太宰治、N3、童話）"
+                placeholder="搜索书名、作家、类型或难度（如：夏目漱石、推理、N3）"
                 placeholderTextColor={APP_COLORS.inkTertiary}
                 value={aozoraQuery}
                 onChangeText={setAozoraQuery}
               />
+              {aozoraQuery ? (
+                <Pressable onPress={() => setAozoraQuery('')}>
+                  <Ionicons name="close-circle" size={17} color={APP_COLORS.inkTertiary} />
+                </Pressable>
+              ) : null}
             </View>
 
+            {/* Level 1 Filter Mode: 全部精选 / 推荐作家 / 作品类型 */}
+            <View style={styles.aozoraModeRow}>
+              {(
+                [
+                  { id: 'all', label: `全部精选 (${AOZORA_CATALOG.length})` },
+                  { id: 'author', label: '推荐作家' },
+                  { id: 'genre', label: '作品类型' },
+                ] as { id: AozoraFilterMode; label: string }[]
+              ).map((m) => {
+                const active = aozoraFilterMode === m.id;
+                return (
+                  <Pressable
+                    key={m.id}
+                    style={[styles.modePill, active && styles.modePillActive]}
+                    onPress={() => switchAozoraMode(m.id)}
+                  >
+                    <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Level 2 Sub-category Chips */}
+            {aozoraFilterMode === 'author' ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.subChipScroll}
+              >
+                {AOZORA_FEATURED_AUTHORS.map((author) => {
+                  const active = aozoraSubFilter === author;
+                  return (
+                    <Pressable
+                      key={author}
+                      style={[styles.subChip, active && styles.subChipActive]}
+                      onPress={() => setAozoraSubFilter(author)}
+                    >
+                      <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
+                        {author}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : aozoraFilterMode === 'genre' ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.subChipScroll}
+              >
+                {AOZORA_GENRES.map((genre) => {
+                  const active = aozoraSubFilter === genre;
+                  return (
+                    <Pressable
+                      key={genre}
+                      style={[styles.subChip, active && styles.subChipActive]}
+                      onPress={() => setAozoraSubFilter(genre)}
+                    >
+                      <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
+                        {genre}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <Text style={styles.aozoraResultCount}>
+              {aozoraFilterMode === 'all'
+                ? `共收录 ${aozoraList.length} 部青空文庫代表名作`
+                : `${aozoraSubFilter} · 共 ${aozoraList.length} 部作品`}
+            </Text>
+
             <View style={styles.listGap}>
+              {aozoraList.length === 0 ? (
+                <View style={styles.errorCard}>
+                  <Text style={styles.errorText}>当前筛选条件下暂无匹配作品</Text>
+                  <Pressable
+                    style={styles.retryBtn}
+                    onPress={() => {
+                      setAozoraQuery('');
+                      switchAozoraMode('all');
+                    }}
+                  >
+                    <Text style={styles.retryBtnText}>查看全部精选作品</Text>
+                  </Pressable>
+                </View>
+              ) : null}
               {aozoraList.map((item) => {
                 const busy = downloadingId === item.id;
                 const existingBook = findBookOnShelf(
@@ -286,8 +340,13 @@ export const DiscoverScreen: React.FC = () => {
                     <View style={{ flex: 1 }}>
                       <View style={styles.cardTopRow}>
                         <Text style={styles.novelTitle}>{item.title}</Text>
-                        <View style={styles.levelTag}>
-                          <Text style={styles.levelTagText}>{item.level}</Text>
+                        <View style={styles.aozoraBadgeGroup}>
+                          <View style={styles.genreTag}>
+                            <Text style={styles.genreTagText}>{item.genre}</Text>
+                          </View>
+                          <View style={styles.levelTag}>
+                            <Text style={styles.levelTagText}>{item.level}</Text>
+                          </View>
                         </View>
                       </View>
                       <Text style={styles.novelAuthor}>
@@ -366,6 +425,7 @@ export const DiscoverScreen: React.FC = () => {
             <View style={[styles.filterChips, { flexWrap: 'wrap' }]}>
               {(
                 [
+                  { id: 'completed', label: '完结推荐' },
                   { id: 'all', label: '综合周榜' },
                   { id: 'sf', label: '科幻 SF' },
                   { id: 'fantasy', label: '奇幻' },
@@ -373,15 +433,23 @@ export const DiscoverScreen: React.FC = () => {
                   { id: 'mystery', label: '推理' },
                 ] as const
               ).map((g) => {
-                const active = webNovelGenre === g.id && !webNovelQuery.trim();
+                const active =
+                  webNovelGenre === g.id &&
+                  (g.id === 'completed' || !webNovelQuery.trim());
                 return (
                   <Pressable
                     key={g.id}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    style={[
+                      styles.filterChip,
+                      active &&
+                        (g.id === 'completed'
+                          ? styles.filterChipCompletedActive
+                          : styles.filterChipActive),
+                    ]}
                     onPress={() => {
-                      setWebNovelQuery('');
+                      if (g.id !== 'completed') setWebNovelQuery('');
                       setWebNovelGenre(g.id);
-                      runKakuyomuSearch('', g.id);
+                      runKakuyomuSearch(g.id === 'completed' ? webNovelQuery : '', g.id);
                     }}
                   >
                     <Text
@@ -426,7 +494,30 @@ export const DiscoverScreen: React.FC = () => {
                     <View key={item.ncode} style={styles.novelCard}>
                       <View style={[styles.colorStripe, { backgroundColor: APP_COLORS.indigo }]} />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.novelTitle}>{item.title}</Text>
+                        <View style={styles.cardTopRow}>
+                          <Text style={styles.novelTitle}>{item.title}</Text>
+                          {item.serialStatus ? (
+                            <View
+                              style={[
+                                styles.serialBadge,
+                                item.serialStatus === 'completed'
+                                  ? styles.serialBadgeCompleted
+                                  : styles.serialBadgeOngoing,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.serialBadgeText,
+                                  item.serialStatus === 'completed'
+                                    ? styles.serialBadgeTextCompleted
+                                    : styles.serialBadgeTextOngoing,
+                                ]}
+                              >
+                                {item.serialStatus === 'completed' ? '已完结' : '连载中'}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
                         <Text style={styles.novelAuthor}>
                           {item.author} · {item.episodeCount > 0 ? `共 ${item.episodeCount} 话` : '短篇'}
                           {existingBook
@@ -641,6 +732,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP_COLORS.indigo,
     borderColor: APP_COLORS.indigo,
   },
+  filterChipCompletedActive: {
+    backgroundColor: APP_COLORS.matcha,
+    borderColor: APP_COLORS.matcha,
+  },
   filterChipText: {
     fontSize: 12,
     fontWeight: '600',
@@ -687,6 +782,100 @@ const styles = StyleSheet.create({
     color: APP_COLORS.accent,
     fontSize: 11,
     fontWeight: '700',
+  },
+  aozoraModeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  modePill: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: APP_COLORS.surface,
+    borderWidth: 1,
+    borderColor: APP_COLORS.border,
+  },
+  modePillActive: {
+    backgroundColor: APP_COLORS.ink,
+    borderColor: APP_COLORS.ink,
+  },
+  modePillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: APP_COLORS.inkSecondary,
+  },
+  modePillTextActive: {
+    color: '#FFF',
+    fontWeight: '700',
+  },
+  subChipScroll: {
+    gap: 7,
+    paddingBottom: 10,
+  },
+  subChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: APP_COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  subChipActive: {
+    backgroundColor: APP_COLORS.accentSoft,
+    borderColor: APP_COLORS.accent,
+  },
+  subChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: APP_COLORS.inkSecondary,
+  },
+  subChipTextActive: {
+    color: APP_COLORS.accent,
+    fontWeight: '700',
+  },
+  aozoraResultCount: {
+    fontSize: 11,
+    color: APP_COLORS.inkTertiary,
+    marginBottom: 10,
+    fontWeight: '600',
+  },
+  aozoraBadgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  genreTag: {
+    backgroundColor: APP_COLORS.surfaceMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  genreTagText: {
+    color: APP_COLORS.inkSecondary,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  serialBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  serialBadgeOngoing: {
+    backgroundColor: APP_COLORS.indigoSoft,
+  },
+  serialBadgeCompleted: {
+    backgroundColor: APP_COLORS.matchaSoft,
+  },
+  serialBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  serialBadgeTextOngoing: {
+    color: APP_COLORS.indigo,
+  },
+  serialBadgeTextCompleted: {
+    color: APP_COLORS.matcha,
   },
   novelAuthor: {
     fontSize: 12,

@@ -1,4 +1,5 @@
 export type BookFormat = 'builtin' | 'pdf' | 'epub' | 'txt' | 'aozora' | 'syosetsu' | 'paste';
+export type SerialStatus = 'ongoing' | 'completed';
 
 export interface Chapter {
   id: string;
@@ -17,12 +18,18 @@ export interface Book {
   summary?: string;
   accentColor: string;
   sourceUrl?: string;
+  /** Total known episodes on remote platform (e.g. Kakuyomu serialized web novels) */
+  totalEpisodes?: number;
+  /** Serialization status for web novels ('ongoing' = 连载中, 'completed' = 已完结) */
+  serialStatus?: SerialStatus;
   chapters: Chapter[];
   currentChapterIndex: number;
   /** 0..1 reading progress within current chapter */
   scrollProgress: number;
   isFinished?: boolean;
   finishedAt?: number;
+  isFavorite?: boolean;
+  favoritedAt?: number;
   addedAt: number;
   lastReadAt: number;
 }
@@ -131,10 +138,19 @@ export interface VocabCard {
   lastReviewedAt?: number;
 }
 
+export type AozoraGenre =
+  | '推理'
+  | '纯文学'
+  | '幻想・怪奇'
+  | '童话・入门'
+  | '青春・成长'
+  | '历史・寓言';
+
 export interface AozoraCatalogItem {
   id: string;
   title: string;
   author: string;
+  genre: AozoraGenre;
   level: string;
   length: string;
   tags: string[];
@@ -151,6 +167,7 @@ export interface SyosetsuItem {
   keywords: string[];
   episodeCount: number;
   length: number;
+  serialStatus?: SerialStatus;
   url: string;
 }
 
@@ -164,6 +181,9 @@ export interface ReadingNote {
   chapterTitle: string;
   scrollProgress: number;
   quote?: string;
+  /** Exact character-unit range within the chapter for persistent highlight */
+  startUnit?: number;
+  endUnit?: number;
   content: string;
   tag?: NoteTag;
   createdAt: number;

@@ -29,6 +29,7 @@ const TABS: { id: MainTab; label: string; icon: any; activeIcon: any }[] = [
 const AppShell: React.FC = () => {
   const { ready, activeBook, closeBook, vocab } = useApp();
   const [tab, setTab] = useState<MainTab>('bookshelf');
+  const [vocabSection, setVocabSection] = useState<'vocab' | 'notes'>('vocab');
 
   const dueCount = useMemo(() => vocab.filter((c) => isCardDue(c)).length, [vocab]);
 
@@ -61,7 +62,12 @@ const AppShell: React.FC = () => {
       <View style={styles.content}>
         {tab === 'bookshelf' && <BookshelfScreen onSwitchTab={setTab} />}
         {tab === 'discover' && <DiscoverScreen />}
-        {tab === 'vocab' && <VocabScreen />}
+        {tab === 'vocab' && (
+          <VocabScreen
+            section={vocabSection}
+            onChangeSection={setVocabSection}
+          />
+        )}
         {tab === 'settings' && <SettingsScreen />}
       </View>
 

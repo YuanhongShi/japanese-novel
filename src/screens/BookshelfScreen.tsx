@@ -22,9 +22,17 @@ interface Props {
 }
 
 export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
-  const { books, vocab, serverOnline, openBook, addBook, deleteBook } = useApp();
+  const {
+    books,
+    vocab,
+    serverOnline,
+    openBook,
+    addBook,
+    deleteBook,
+    toggleBookFavorite,
+  } = useApp();
   const [importVisible, setImportVisible] = useState(false);
-  const [shelfTab, setShelfTab] = useState<'unread' | 'finished'>('unread');
+  const [shelfTab, setShelfTab] = useState<'unread' | 'favorite' | 'finished'>('unread');
 
   const sortedBooks = useMemo(
     () => [...books].sort((a, b) => (b.lastReadAt || 0) - (a.lastReadAt || 0)),
@@ -35,6 +43,13 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
     () => sortedBooks.filter((b) => !b.isFinished),
     [sortedBooks]
   );
+  const favoriteBooks = useMemo(
+    () =>
+      [...sortedBooks]
+        .filter((b) => Boolean(b.isFavorite))
+        .sort((a, b) => (b.favoritedAt || 0) - (a.favoritedAt || 0)),
+    [sortedBooks]
+  );
   const finishedBooks = useMemo(
     () => sortedBooks.filter((b) => Boolean(b.isFinished)),
     [sortedBooks]
@@ -42,7 +57,12 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
 
   // Prefer the most recently read unfinished book for the Continue Reading hero card
   const recentBook = unreadBooks[0] || sortedBooks[0];
-  const displayedBooks = shelfTab === 'unread' ? unreadBooks : finishedBooks;
+  const displayedBooks =
+    shelfTab === 'unread'
+      ? unreadBooks
+      : shelfTab === 'favorite'
+      ? favoriteBooks
+      : finishedBooks;
   const dueCount = useMemo(() => vocab.filter((c) => isCardDue(c)).length, [vocab]);
 
   const confirmDelete = (id: string, title: string) => {
@@ -109,7 +129,7 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.statValue}>找免费小说</Text>
-              <Text style={styles.statLabel}>青空文庫 / なろう / 购书</Text>
+              <Text style={styles.statLabel}>青空文庫 / カクヨム / 购书</Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color={APP_COLORS.inkTertiary} />
           </Pressable>
@@ -125,10 +145,49 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
             >
               <BookCover book={recentBook} width={90} height={128} />
               <View style={styles.heroInfo}>
-                <Text style={styles.heroTitle} numberOfLines={2}>
-                  {recentBook.title}
-                </Text>
-                <Text style={styles.heroAuthor}>{recentBook.author}</Text>
+                <View style={styles.heroTitleRow}>
+                  <Text style={[styles.heroTitle, { flex: 1 }]} numberOfLines={2}>
+                    {recentBook.title}
+                  </Text>
+                  <Pressable
+                    style={styles.heroStarBtn}
+                    hitSlop={8}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      toggleBookFavorite(recentBook.id);
+                    }}
+                  >
+                    <Ionicons
+                      name={recentBook.isFavorite ? 'star' : 'star-outline'}
+                      size={20}
+                      color={recentBook.isFavorite ? '#D99B26' : APP_COLORS.inkTertiary}
+                    />
+                  </Pressable>
+                </View>
+                <View style={styles.heroAuthorRow}>
+                  <Text style={styles.heroAuthor}>{recentBook.author}</Text>
+                  {recentBook.serialStatus ? (
+                    <View
+                      style={[
+                        styles.serialPill,
+                        recentBook.serialStatus === 'completed'
+                          ? styles.serialPillCompleted
+                          : styles.serialPillOngoing,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.serialPillText,
+                          recentBook.serialStatus === 'completed'
+                            ? styles.serialPillTextCompleted
+                            : styles.serialPillTextOngoing,
+                        ]}
+                      >
+                        {recentBook.serialStatus === 'completed' ? '已完结' : '连载中'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
                 {recentBook.summary ? (
                   <Text style={styles.heroSummary} numberOfLines={2}>
                     {recentBook.summary}
@@ -182,16 +241,25 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
               <View
                 style={[
                   styles.dot,
-                  { backgroundColor: serverOnline ? APP_COLORS.matcha : APP_COLORS.gold },
+                  {
+                    backgroundColor:
+                      serverOnline || Platform.OS !== 'web'
+                        ? APP_COLORS.matcha
+                        : APP_COLORS.gold,
+                  },
                 ]}
               />
               <Text style={styles.serverPillText}>
-                {serverOnline ? '解析服务在线' : '离线模式'}
+                {serverOnline
+                  ? '解析服务在线'
+                  : Platform.OS !== 'web'
+                  ? '手机直连模式'
+                  : '离线模式'}
               </Text>
             </View>
           </View>
 
-          {/* Unfinished / Finished Bookshelf Tabs */}
+          {/* Unfinished / Favorite / Finished Bookshelf Tabs */}
           <View style={styles.shelfTabs}>
             <Pressable
               style={[
@@ -212,6 +280,29 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
             <Pressable
               style={[
                 styles.shelfTabBtn,
+                shelfTab === 'favorite' && styles.shelfTabBtnActive,
+              ]}
+              onPress={() => setShelfTab('favorite')}
+            >
+              <View style={styles.shelfTabIconRow}>
+                <Ionicons
+                  name={shelfTab === 'favorite' ? 'star' : 'star-outline'}
+                  size={13}
+                  color={shelfTab === 'favorite' ? '#D99B26' : APP_COLORS.inkSecondary}
+                />
+                <Text
+                  style={[
+                    styles.shelfTabText,
+                    shelfTab === 'favorite' && styles.shelfTabTextActive,
+                  ]}
+                >
+                  最爱（{favoriteBooks.length}）
+                </Text>
+              </View>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.shelfTabBtn,
                 shelfTab === 'finished' && styles.shelfTabBtnActive,
               ]}
               onPress={() => setShelfTab('finished')}
@@ -227,7 +318,17 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
             </Pressable>
           </View>
 
-          {shelfTab === 'finished' && finishedBooks.length === 0 ? (
+          {shelfTab === 'favorite' && favoriteBooks.length === 0 ? (
+            <View style={styles.emptyFinishedCard}>
+              <View style={styles.emptyStamp}>
+                <Ionicons name="star-outline" size={22} color="#D99B26" />
+              </View>
+              <Text style={styles.emptyFinishedTitle}>还没有星标最爱的小说</Text>
+              <Text style={styles.emptyFinishedDesc}>
+                点击书籍标题旁的星星，或在阅读器顶部点亮星标，就能把喜欢的作品收藏到这里。
+              </Text>
+            </View>
+          ) : shelfTab === 'finished' && finishedBooks.length === 0 ? (
             <View style={styles.emptyFinishedCard}>
               <View style={styles.emptyStamp}>
                 <Text style={styles.emptyStampText}>読了</Text>
@@ -247,9 +348,25 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
                 >
                   <View style={{ position: 'relative' }}>
                     <BookCover book={book} width={108} height={152} />
-                    {book.isFinished ? (
-                      <View style={styles.finishedRibbon}>
-                        <Text style={styles.finishedRibbonText}>読了</Text>
+                    {book.isFavorite || book.isFinished ? (
+                      <View style={styles.coverBottomBadges}>
+                        {book.isFavorite ? (
+                          <Pressable
+                            style={styles.favoriteCoverBadge}
+                            hitSlop={6}
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              toggleBookFavorite(book.id);
+                            }}
+                          >
+                            <Ionicons name="star" size={11} color="#FFF" />
+                          </Pressable>
+                        ) : null}
+                        {book.isFinished ? (
+                          <View style={styles.finishedRibbon}>
+                            <Text style={styles.finishedRibbonText}>読了</Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : null}
                     {books.length > 1 ? (
@@ -264,9 +381,25 @@ export const BookshelfScreen: React.FC<Props> = ({ onSwitchTab }) => {
                       </Pressable>
                     ) : null}
                   </View>
-                  <Text style={styles.gridTitle} numberOfLines={2}>
-                    {book.title}
-                  </Text>
+                  <View style={styles.gridTitleRow}>
+                    <Text style={styles.gridTitle} numberOfLines={2}>
+                      {book.title}
+                    </Text>
+                    <Pressable
+                      style={styles.gridStarBtn}
+                      hitSlop={6}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        toggleBookFavorite(book.id);
+                      }}
+                    >
+                      <Ionicons
+                        name={book.isFavorite ? 'star' : 'star-outline'}
+                        size={15}
+                        color={book.isFavorite ? '#D99B26' : APP_COLORS.inkTertiary}
+                      />
+                    </Pressable>
+                  </View>
                   <Text style={styles.gridMeta} numberOfLines={1}>
                     {book.isFinished
                       ? `已读完 · ${book.chapters.length}章`
@@ -439,6 +572,16 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'space-between',
   },
+  heroTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  heroStarBtn: {
+    paddingTop: 1,
+    paddingLeft: 4,
+  },
   heroTitle: {
     fontSize: 17,
     fontWeight: '700',
@@ -448,6 +591,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: APP_COLORS.inkSecondary,
     marginTop: 2,
+  },
+  heroAuthorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  serialPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  serialPillOngoing: {
+    backgroundColor: APP_COLORS.indigoSoft,
+  },
+  serialPillCompleted: {
+    backgroundColor: APP_COLORS.matchaSoft,
+  },
+  serialPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  serialPillTextOngoing: {
+    color: APP_COLORS.indigo,
+  },
+  serialPillTextCompleted: {
+    color: APP_COLORS.matcha,
   },
   heroSummary: {
     fontSize: 12,
@@ -511,12 +681,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  gridTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 4,
+    marginTop: 8,
+  },
   gridTitle: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '700',
     color: APP_COLORS.ink,
-    marginTop: 8,
     lineHeight: 18,
+  },
+  gridStarBtn: {
+    paddingTop: 2,
   },
   gridMeta: {
     fontSize: 11,
@@ -559,6 +739,11 @@ const styles = StyleSheet.create({
   shelfTabBtnActive: {
     backgroundColor: APP_COLORS.surface,
   },
+  shelfTabIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   shelfTabText: {
     fontSize: 13,
     fontWeight: '600',
@@ -568,10 +753,25 @@ const styles = StyleSheet.create({
     color: APP_COLORS.ink,
     fontWeight: '700',
   },
-  finishedRibbon: {
+  coverBottomBadges: {
     position: 'absolute',
     bottom: 8,
     right: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  favoriteCoverBadge: {
+    backgroundColor: '#D99B26',
+    width: 21,
+    height: 21,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.78)',
+  },
+  finishedRibbon: {
     backgroundColor: APP_COLORS.accent,
     paddingHorizontal: 7,
     paddingVertical: 2,

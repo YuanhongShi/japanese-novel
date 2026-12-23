@@ -37,6 +37,13 @@ interface AppContextValue {
   deleteBook: (bookId: string) => void;
   updateBookProgress: (bookId: string, chapterIndex: number, scrollProgress?: number) => void;
   toggleBookFinished: (bookId: string, finished?: boolean) => void;
+  toggleBookFavorite: (bookId: string, favorite?: boolean) => void;
+  appendBookChapters: (
+    bookId: string,
+    newChapters: Book['chapters'],
+    totalEpisodes?: number,
+    serialStatus?: Book['serialStatus']
+  ) => void;
   updateChapterContent: (
     bookId: string,
     chapterId: string,
@@ -58,6 +65,8 @@ interface AppContextValue {
     chapterTitle: string;
     scrollProgress: number;
     quote?: string;
+    startUnit?: number;
+    endUnit?: number;
     content: string;
     tag?: NoteTag;
   }) => ReadingNote;
@@ -219,6 +228,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  const toggleBookFavorite = useCallback((bookId: string, favorite?: boolean) => {
+    setBooks((prev) => {
+      const next = prev.map((b) => {
+        if (b.id !== bookId) return b;
+        const nextVal = typeof favorite === 'boolean' ? favorite : !b.isFavorite;
+        return {
+          ...b,
+          isFavorite: nextVal,
+          favoritedAt: nextVal ? Date.now() : undefined,
+        };
+      });
+      saveBooks(next);
+      return next;
+    });
+  }, []);
+
+  const appendBookChapters = useCallback(
+    (
+      bookId: string,
+      newChapters: Book['chapters'],
+      totalEpisodes?: number,
+      serialStatus?: Book['serialStatus']
+    ) => {
+      setBooks((prev) => {
+        const next = prev.map((b) => {
+          if (b.id !== bookId) return b;
+          const baseLen = b.chapters.length;
+          const normalized = newChapters.map((ch, idx) => ({
+            ...ch,
+            id: `ch-${baseLen + idx + 1}`,
+          }));
+          return {
+            ...b,
+            chapters: [...b.chapters, ...normalized],
+            totalEpisodes:
+              typeof totalEpisodes === 'number'
+                ? Math.max(totalEpisodes, baseLen + normalized.length)
+                : b.totalEpisodes,
+            serialStatus: serialStatus || b.serialStatus,
+            isFinished: normalized.length > 0 ? false : b.isFinished,
+          };
+        });
+        saveBooks(next);
+        return next;
+      });
+    },
+    []
+  );
+
   const updateChapterContent = useCallback(
     (bookId: string, chapterId: string, newContent: string, furiganaApplied = true) => {
       setBooks((prev) => {
@@ -299,6 +357,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       chapterTitle: string;
       scrollProgress: number;
       quote?: string;
+      startUnit?: number;
+      endUnit?: number;
       content: string;
       tag?: NoteTag;
     }): ReadingNote => {
@@ -381,6 +441,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteBook,
         updateBookProgress,
         toggleBookFinished,
+        toggleBookFavorite,
+        appendBookChapters,
         updateChapterContent,
         addVocabCard,
         reviewVocabCard,

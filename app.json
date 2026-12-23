@@ -4,7 +4,7 @@
     "slug": "japanese-novel",
     "version": "1.0.0",
     "orientation": "default",
-    "icon": "./assets/kotoyomi-logo.png",
+    "icon": "./assets/ios-icon.png",
     "splash": {
       "image": "./assets/kotoyomi-logo.png",
       "resizeMode": "contain",
@@ -13,7 +13,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.kotoyomi.japanesenovel"
+      "bundleIdentifier": "com.kotoyomi.japanesenovel",
+      "buildNumber": "2",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -31,6 +35,12 @@
     },
     "plugins": [
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "48493375-b9f6-467a-9282-f4c572690227"
+      }
+    },
+    "owner": "yuanhongshi"
   }
 }

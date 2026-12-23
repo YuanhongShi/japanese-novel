@@ -160,8 +160,9 @@ export const LookupModal: React.FC<Props> = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.sheet}>
           {/* Drag indicator */}
           <View style={styles.handle} />
 
@@ -312,7 +313,13 @@ export const LookupModal: React.FC<Props> = ({
             </Pressable>
           </View>
 
-          <ScrollView style={styles.scrollArea} contentContainerStyle={{ paddingBottom: 28 }}>
+          <ScrollView
+            style={styles.scrollArea}
+            contentContainerStyle={{ paddingBottom: 42 }}
+            showsVerticalScrollIndicator
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Section 1: Free Translation & Dictionary */}
             <View style={styles.card}>
               <View style={styles.cardHeader}>
@@ -499,8 +506,8 @@ export const LookupModal: React.FC<Props> = ({
               )}
             </View>
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -515,9 +522,10 @@ const styles = StyleSheet.create({
     backgroundColor: APP_COLORS.bg,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    maxHeight: '84%',
+    maxHeight: '86%',
     paddingHorizontal: 18,
     paddingTop: 10,
+    flexShrink: 1,
   },
   handle: {
     width: 42,
@@ -677,7 +685,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scrollArea: {
-    maxHeight: 460,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   card: {
     backgroundColor: APP_COLORS.surface,

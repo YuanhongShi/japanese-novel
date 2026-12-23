@@ -27,7 +27,11 @@ interface Props {
   scrollProgress: number;
   /** If provided when opening, opens directly in compose mode with this Japanese quote */
   initialQuote?: string;
+  initialStartUnit?: number;
+  initialEndUnit?: number;
   initialCompose?: boolean;
+  /** If provided when tapping a highlighted passage, opens directly to view/edit that note */
+  initialEditNoteId?: string | null;
   onJumpToPosition: (chapterIndex: number, scrollProgress: number) => void;
   onClose: () => void;
 }
@@ -49,14 +53,20 @@ export const NotesModal: React.FC<Props> = ({
   chapterTitle,
   scrollProgress,
   initialQuote = '',
+  initialStartUnit,
+  initialEndUnit,
   initialCompose = false,
+  initialEditNoteId = null,
   onJumpToPosition,
   onClose,
 }) => {
   const { notes, settings, addNote, updateNote, deleteNote } = useApp();
   const [composing, setComposing] = useState(false);
+  const [viewingNoteId, setViewingNoteId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [quote, setQuote] = useState('');
+  const [startUnit, setStartUnit] = useState<number | undefined>(undefined);
+  const [endUnit, setEndUnit] = useState<number | undefined>(undefined);
   const [content, setContent] = useState('');
   const [tag, setTag] = useState<NoteTag>('感悟');
 
@@ -68,31 +78,54 @@ export const NotesModal: React.FC<Props> = ({
     [notes, bookId]
   );
 
+  const viewingNote = useMemo(
+    () => (viewingNoteId ? notes.find((n) => n.id === viewingNoteId) || null : null),
+    [notes, viewingNoteId]
+  );
+
   useEffect(() => {
     if (!visible) return;
+    if (initialEditNoteId) {
+      const target = notes.find((n) => n.id === initialEditNoteId);
+      if (target) {
+        setViewingNoteId(target.id);
+        setComposing(false);
+        setEditingNoteId(null);
+        return;
+      }
+    }
+    setViewingNoteId(null);
     if (initialCompose || initialQuote) {
       setComposing(true);
       setEditingNoteId(null);
       setQuote(initialQuote || '');
+      setStartUnit(initialStartUnit);
+      setEndUnit(initialEndUnit);
       setContent('');
       setTag(initialQuote ? '好句' : '感悟');
     } else {
       setComposing(false);
       setEditingNoteId(null);
     }
-  }, [visible, initialCompose, initialQuote]);
+  }, [visible, initialCompose, initialQuote, initialStartUnit, initialEndUnit, initialEditNoteId]);
 
   const startNewNote = () => {
+    setViewingNoteId(null);
     setEditingNoteId(null);
     setQuote('');
+    setStartUnit(undefined);
+    setEndUnit(undefined);
     setContent('');
     setTag('感悟');
     setComposing(true);
   };
 
   const startEditNote = (note: ReadingNote) => {
+    setViewingNoteId(null);
     setEditingNoteId(note.id);
     setQuote(note.quote || '');
+    setStartUnit(note.startUnit);
+    setEndUnit(note.endUnit);
     setContent(note.content);
     setTag(note.tag || '感悟');
     setComposing(true);
@@ -116,14 +149,21 @@ export const NotesModal: React.FC<Props> = ({
         chapterTitle,
         scrollProgress,
         quote: quote.trim() || undefined,
+        startUnit,
+        endUnit,
         content: trimmed,
         tag,
       });
     }
     setComposing(false);
     setEditingNoteId(null);
+    setViewingNoteId(null);
     setQuote('');
+    setStartUnit(undefined);
+    setEndUnit(undefined);
     setContent('');
+    // Close modal smoothly after saving so the reader immediately sees the highlight or bookmark on the page
+    onClose();
   };
 
   const pct = Math.round((scrollProgress || 0) * 100);
@@ -134,8 +174,9 @@ export const NotesModal: React.FC<Props> = ({
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={styles.backdrop} onPress={onClose}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <View style={styles.sheet}>
             <View style={styles.handle} />
 
             {/* Header */}
@@ -146,22 +187,29 @@ export const NotesModal: React.FC<Props> = ({
                     ? editingNoteId
                       ? '编辑心得笔记'
                       : '记一条读书心得'
+                    : viewingNote
+                    ? '读书心得'
                     : `本书心得笔记（${bookNotes.length}）`}
                 </Text>
                 <Text style={styles.subtitle} numberOfLines={1}>
-                  《{bookTitle}》· {chapterTitle} · {pct}%
+                  {viewingNote
+                    ? `《${viewingNote.bookTitle}》· ${viewingNote.chapterTitle} · ${Math.round(
+                        (viewingNote.scrollProgress || 0) * 100
+                      )}%`
+                    : `《${bookTitle}》· ${chapterTitle} · ${pct}%`}
                 </Text>
               </View>
 
-              {composing ? (
+              {composing || viewingNote ? (
                 <Pressable
                   style={styles.backToListBtn}
                   onPress={() => {
                     setComposing(false);
                     setEditingNoteId(null);
+                    setViewingNoteId(null);
                   }}
                 >
-                  <Text style={styles.backToListText}>笔记列表</Text>
+                  <Text style={styles.backToListText}>全部笔记</Text>
                 </Pressable>
               ) : null}
 
@@ -170,7 +218,73 @@ export const NotesModal: React.FC<Props> = ({
               </Pressable>
             </View>
 
-            {composing ? (
+            {viewingNote && !composing ? (
+              <ScrollView
+                style={styles.composeArea}
+                contentContainerStyle={{ paddingBottom: 24, gap: 14 }}
+              >
+                <View style={styles.viewMetaRow}>
+                  <View style={styles.noteMetaLeft}>
+                    <Ionicons name="bookmark" size={15} color={APP_COLORS.accent} />
+                    {viewingNote.tag ? (
+                      <View style={styles.noteTagBadge}>
+                        <Text style={styles.noteTagText}>{viewingNote.tag}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.noteTimeText}>
+                    {formatNoteTime(viewingNote.updatedAt)}
+                  </Text>
+                </View>
+
+                {viewingNote.quote ? (
+                  <Pressable
+                    style={styles.quotePreviewBox}
+                    onPress={() =>
+                      speakJapanese(viewingNote.quote || '', settings.reader.ttsRate)
+                    }
+                  >
+                    <View style={styles.quotePreviewHeader}>
+                      <Text style={styles.quoteLabel}>摘录原文（点击朗读）</Text>
+                      <Ionicons
+                        name="volume-medium-outline"
+                        size={15}
+                        color={APP_COLORS.indigo}
+                      />
+                    </View>
+                    <Text style={styles.quotePreviewText}>「{viewingNote.quote}」</Text>
+                  </Pressable>
+                ) : null}
+
+                <View style={styles.viewContentCard}>
+                  <Text style={styles.viewContentText} selectable>
+                    {viewingNote.content}
+                  </Text>
+                </View>
+
+                <View style={styles.viewActionBar}>
+                  <Pressable
+                    style={styles.viewEditBtn}
+                    onPress={() => startEditNote(viewingNote)}
+                  >
+                    <Ionicons name="pencil-outline" size={16} color="#FFF" />
+                    <Text style={styles.viewEditBtnText}>编辑心得</Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={styles.viewDeleteBtn}
+                    onPress={() => {
+                      deleteNote(viewingNote.id);
+                      setViewingNoteId(null);
+                      onClose();
+                    }}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={APP_COLORS.danger} />
+                    <Text style={styles.viewDeleteBtnText}>删除</Text>
+                  </Pressable>
+                </View>
+              </ScrollView>
+            ) : composing ? (
               <ScrollView
                 style={styles.composeArea}
                 keyboardShouldPersistTaps="handled"
@@ -346,8 +460,8 @@ export const NotesModal: React.FC<Props> = ({
                 </ScrollView>
               </View>
             )}
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -613,5 +727,56 @@ const styles = StyleSheet.create({
   },
   iconActionBtn: {
     padding: 5,
+  },
+  viewMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  viewContentCard: {
+    backgroundColor: APP_COLORS.surface,
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: APP_COLORS.border,
+  },
+  viewContentText: {
+    fontSize: 15,
+    color: APP_COLORS.ink,
+    lineHeight: 24,
+  },
+  viewActionBar: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  viewEditBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: APP_COLORS.accent,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  viewEditBtnText: {
+    color: '#FFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  viewDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: APP_COLORS.accentSoft,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  viewDeleteBtnText: {
+    color: APP_COLORS.danger,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

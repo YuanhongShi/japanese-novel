@@ -26,7 +26,15 @@ import { speakJapanese } from '../services/tts';
 
 type FilterType = 'all' | 'due' | 'new' | 'learning' | 'mastered';
 
-export const VocabScreen: React.FC = () => {
+interface Props {
+  section?: 'vocab' | 'notes';
+  onChangeSection?: (next: 'vocab' | 'notes') => void;
+}
+
+export const VocabScreen: React.FC<Props> = ({
+  section: controlledSection,
+  onChangeSection,
+}) => {
   const {
     vocab,
     notes,
@@ -36,7 +44,12 @@ export const VocabScreen: React.FC = () => {
     deleteNote,
     openBookAt,
   } = useApp();
-  const [section, setSection] = useState<'vocab' | 'notes'>('vocab');
+  const [localSection, setLocalSection] = useState<'vocab' | 'notes'>('vocab');
+  const section = controlledSection ?? localSection;
+  const setSection = (next: 'vocab' | 'notes') => {
+    setLocalSection(next);
+    onChangeSection?.(next);
+  };
   const [search, setSearch] = useState('');
   const [noteSearch, setNoteSearch] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');

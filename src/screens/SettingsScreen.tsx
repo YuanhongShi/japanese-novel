@@ -240,12 +240,12 @@ export const SettingsScreen: React.FC = () => {
           ) : null}
         </View>
 
-        {/* Section 2: Companion Parsing Server */}
+        {/* Section 2: Optional Companion Parsing Server */}
         <View style={styles.card}>
           <View style={styles.cardHeaderBetween}>
             <View style={styles.cardHeader}>
               <Ionicons name="server-outline" size={18} color={APP_COLORS.indigo} />
-              <Text style={styles.cardTitle}>本地配套解析服务</Text>
+              <Text style={styles.cardTitle}>高级：外部解析服务（可选）</Text>
             </View>
             <View
               style={[
@@ -253,24 +253,23 @@ export const SettingsScreen: React.FC = () => {
                 {
                   backgroundColor: serverOnline
                     ? APP_COLORS.matchaSoft
-                    : APP_COLORS.goldSoft,
+                    : APP_COLORS.indigoSoft,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.statusBadgeText,
-                  { color: serverOnline ? APP_COLORS.matcha : APP_COLORS.gold },
+                  { color: serverOnline ? APP_COLORS.matcha : APP_COLORS.indigo },
                 ]}
               >
-                {serverOnline ? '已连接' : '未连接'}
+                {serverOnline ? '已连接' : '手机直连中'}
               </Text>
             </View>
           </View>
 
           <Text style={styles.hintText}>
-            用于 PDF 文本提取、Kuromoji 离线自动标振假名、青空文庫与小説家になろう实时抓取。
-            手机 Expo Go 扫码使用时，请将 localhost 改为电脑局域网 IP（如 http://192.168.1.5:3001）。
+            手机端已默认开启直连模式：查词、DeepSeek / AI 精讲、青空文庫、カクヨム、EPUB/TXT 导入与语音听书均可脱离电脑独立使用，无需配置此项。仅在需要导入复杂 PDF 或网页版跨域代理时才需要填写服务地址。
           </Text>
 
           <View style={[styles.secretRow, { marginTop: 10 }]}>

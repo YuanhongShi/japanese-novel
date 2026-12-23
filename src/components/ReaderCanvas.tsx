@@ -5,6 +5,7 @@ import { ReaderSettings } from '../types';
 import { READER_THEMES } from '../constants/theme';
 import {
   buildReaderHtml,
+  NoteHighlight,
   ParsedSentence,
   renderRubyHtml,
 } from '../utils/ruby';
@@ -19,13 +20,24 @@ interface Props {
   speakingSentenceIndex: number | null;
   initialScrollProgress: number;
   jumpTarget?: { progress: number; token: number } | null;
+  noteHighlights?: NoteHighlight[];
   isLastChapter: boolean;
   isFinished: boolean;
+  canAppendChapters?: boolean;
+  appendingChapters?: boolean;
+  appendLabel?: string;
+  onAppendChapters?: () => void;
   onToggleFinished: (finished: boolean) => void;
   onNextChapter: () => void;
   onScrollProgress?: (progress: number) => void;
   onLookup: (text: string, context: string, sentenceIndex?: number) => void;
-  onAddNote?: (quote: string, context: string) => void;
+  onAddNote?: (
+    quote: string,
+    context: string,
+    startUnit?: number,
+    endUnit?: number
+  ) => void;
+  onOpenNote?: (noteId: string) => void;
   onSpeak?: (text: string) => void;
 }
 
@@ -44,33 +56,51 @@ export const ReaderCanvas: React.FC<Props> = ({
   speakingSentenceIndex,
   initialScrollProgress,
   jumpTarget,
+  noteHighlights = [],
   isLastChapter,
   isFinished,
+  canAppendChapters = false,
+  appendingChapters = false,
+  appendLabel = '＋ 追加后续 5 章',
+  onAppendChapters,
   onToggleFinished,
   onNextChapter,
   onScrollProgress,
   onLookup,
   onAddNote,
+  onOpenNote,
   onSpeak,
 }) => {
   const palette = READER_THEMES[settings.theme];
   const webViewRef = useRef<any>(null);
 
-  // Snapshot initialScrollProgress & initial isFinished strictly per chapterKey so live updates never reload WebView
-  const snapshotRef = useRef<{ key: string; progress: number; finished: boolean }>({
+  // Snapshot initial values strictly per chapterKey so live updates never reload WebView
+  const snapshotRef = useRef<{
+    key: string;
+    progress: number;
+    finished: boolean;
+    isLast: boolean;
+    highlights: NoteHighlight[];
+  }>({
     key: chapterKey,
     progress: initialScrollProgress,
     finished: isFinished,
+    isLast: isLastChapter,
+    highlights: noteHighlights,
   });
   if (snapshotRef.current.key !== chapterKey) {
     snapshotRef.current = {
       key: chapterKey,
       progress: initialScrollProgress,
       finished: isFinished,
+      isLast: isLastChapter,
+      highlights: noteHighlights,
     };
   }
   const stableInitialProgress = snapshotRef.current.progress;
   const stableInitialFinished = snapshotRef.current.finished;
+  const stableInitialIsLast = snapshotRef.current.isLast;
+  const stableInitialHighlights = snapshotRef.current.highlights;
 
   const nativeHtml = useMemo(() => {
     if (Platform.OS === 'web') return '';
@@ -80,8 +110,11 @@ export const ReaderCanvas: React.FC<Props> = ({
       settings,
       speakingSentenceIndex: null,
       initialScrollProgress: stableInitialProgress,
-      isLastChapter,
+      isLastChapter: stableInitialIsLast,
       isFinished: stableInitialFinished,
+      canAppendChapters,
+      appendLabel,
+      noteHighlights: stableInitialHighlights,
     });
   }, [
     chapterKey,
@@ -89,8 +122,10 @@ export const ReaderCanvas: React.FC<Props> = ({
     sentences,
     settings,
     stableInitialProgress,
-    isLastChapter,
+    stableInitialIsLast,
     stableInitialFinished,
+    canAppendChapters,
+    stableInitialHighlights,
   ]);
 
   // Sync TTS speaking sentence highlight dynamically on Native WebView
@@ -111,6 +146,28 @@ export const ReaderCanvas: React.FC<Props> = ({
       );
     }
   }, [isFinished]);
+
+  // Sync persistent note highlights dynamically on Native WebView without reloading HTML
+  useEffect(() => {
+    if (Platform.OS !== 'web' && webViewRef.current) {
+      const serialized = JSON.stringify(noteHighlights).replace(/</g, '\\u003c');
+      webViewRef.current.injectJavaScript(
+        `window.setNoteHighlights && window.setNoteHighlights(${serialized}); true;`
+      );
+    }
+  }, [noteHighlights]);
+
+  // Sync colophon append-chapters / isLastChapter state dynamically without reloading WebView
+  useEffect(() => {
+    if (Platform.OS !== 'web' && webViewRef.current) {
+      const lbl = JSON.stringify(appendingChapters ? '正在获取后续章节…' : appendLabel);
+      webViewRef.current.injectJavaScript(
+        `window.setColophonState && window.setColophonState(${isLastChapter ? 'true' : 'false'}, ${
+          appendingChapters ? 'true' : 'false'
+        }, ${lbl}); true;`
+      );
+    }
+  }, [isLastChapter, appendingChapters, appendLabel]);
 
   // Smoothly jump to a saved note position within the current chapter on Native WebView
   useEffect(() => {
@@ -140,7 +197,14 @@ export const ReaderCanvas: React.FC<Props> = ({
               if (payload?.type === 'lookup' && payload.text) {
                 onLookup(payload.text, payload.context || payload.text, payload.sentenceIndex);
               } else if (payload?.type === 'note' && payload.text) {
-                onAddNote?.(payload.text, payload.context || payload.text);
+                onAddNote?.(
+                  payload.text,
+                  payload.context || payload.text,
+                  typeof payload.startUnit === 'number' ? payload.startUnit : undefined,
+                  typeof payload.endUnit === 'number' ? payload.endUnit : undefined
+                );
+              } else if (payload?.type === 'openNote' && payload.noteId) {
+                onOpenNote?.(payload.noteId);
               } else if (payload?.type === 'speak' && payload.text) {
                 onSpeak?.(payload.text);
               } else if (payload?.type === 'progress' && typeof payload.progress === 'number') {
@@ -149,6 +213,8 @@ export const ReaderCanvas: React.FC<Props> = ({
                 onToggleFinished(Boolean(payload.finished));
               } else if (payload?.type === 'nextChapter') {
                 onNextChapter();
+              } else if (payload?.type === 'appendChapters') {
+                onAppendChapters?.();
               }
             } catch {
               // ignore malformed message
@@ -169,13 +235,19 @@ export const ReaderCanvas: React.FC<Props> = ({
       speakingSentenceIndex={speakingSentenceIndex}
       initialScrollProgress={stableInitialProgress}
       jumpTarget={jumpTarget}
+      noteHighlights={noteHighlights}
       isLastChapter={isLastChapter}
       isFinished={isFinished}
+      canAppendChapters={canAppendChapters}
+      appendingChapters={appendingChapters}
+      appendLabel={appendLabel}
+      onAppendChapters={onAppendChapters}
       onToggleFinished={onToggleFinished}
       onNextChapter={onNextChapter}
       onScrollProgress={onScrollProgress}
       onLookup={onLookup}
       onAddNote={onAddNote}
+      onOpenNote={onOpenNote}
       onSpeak={onSpeak}
     />
   );
@@ -189,13 +261,19 @@ const WebJapaneseReader: React.FC<Props> = ({
   speakingSentenceIndex,
   initialScrollProgress,
   jumpTarget,
+  noteHighlights = [],
   isLastChapter,
   isFinished,
+  canAppendChapters = false,
+  appendingChapters = false,
+  appendLabel = '＋ 追加后续 5 章',
+  onAppendChapters,
   onToggleFinished,
   onNextChapter,
   onScrollProgress,
   onLookup,
   onAddNote,
+  onOpenNote,
   onSpeak,
 }) => {
   const palette = READER_THEMES[settings.theme];
@@ -331,17 +409,56 @@ const WebJapaneseReader: React.FC<Props> = ({
   }, []);
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    // Only toggle furigana when furiganaMode === 'tap'; never auto-trigger word lookup on single tap
-    if (settings.furiganaMode !== 'tap') return;
     const sel = window.getSelection();
     if (sel && sel.toString().trim().length > 0) return;
 
     const target = e.target as HTMLElement | null;
+    const notedEl = target?.closest?.('[data-note-id]') as HTMLElement | null;
+    if (notedEl) {
+      const noteId = notedEl.getAttribute('data-note-id');
+      if (noteId) {
+        onOpenNote?.(noteId);
+        return;
+      }
+    }
+
+    // Only toggle furigana when furiganaMode === 'tap'; never auto-trigger word lookup on single tap
+    if (settings.furiganaMode !== 'tap') return;
     const rubyEl = target?.closest?.('ruby') as HTMLElement | null;
     if (rubyEl) {
       rubyEl.classList.toggle('revealed');
     }
   };
+
+  // Map position-only notes (notes without quote) to paragraph indices for Web bookmark icons
+  const webPositionBookmarks = useMemo(() => {
+    const map = new Map<number, NoteHighlight[]>();
+    const posNotes = noteHighlights.filter((n) => !n.quote || !n.quote.trim());
+    if (posNotes.length === 0 || paragraphs.length === 0) return map;
+    for (const n of posNotes) {
+      const p = Math.min(1, Math.max(0, n.scrollProgress || 0));
+      const idx = Math.min(paragraphs.length - 1, Math.round(p * (paragraphs.length - 1)));
+      const paraKey = paragraphs[idx][0];
+      if (!map.has(paraKey)) map.set(paraKey, []);
+      map.get(paraKey)!.push(n);
+    }
+    return map;
+  }, [noteHighlights, paragraphs]);
+
+  // Highlight saved note passages in Web DOM too
+  const webSentenceHtml = useMemo(() => {
+    const map = new Map<number, string>();
+    const quotes = noteHighlights.filter((n) => n.quote && n.quote.trim().length > 0);
+    for (const s of sentences) {
+      let html = renderRubyHtml(s.raw);
+      const matched = quotes.find((n) => n.quote && s.plain.includes(n.quote.trim()));
+      if (matched) {
+        html = `<span class="web-noted" data-note-id="${matched.id}">${html}</span>`;
+      }
+      map.set(s.index, html);
+    }
+    return map;
+  }, [sentences, noteHighlights]);
 
   const scopedCss = `
     .kotoyomi-reader ruby { ruby-position: over; }
@@ -358,6 +475,12 @@ const WebJapaneseReader: React.FC<Props> = ({
         : settings.furiganaMode === 'tap'
         ? '.kotoyomi-reader rt { opacity: 0; transition: opacity 0.18s; } .kotoyomi-reader ruby.revealed rt { opacity: 1; }'
         : '.kotoyomi-reader rt { opacity: 1; }'
+    }
+    .kotoyomi-reader .web-noted {
+      background-color: ${settings.theme === 'dark' ? 'rgba(224, 107, 88, 0.22)' : 'rgba(184, 59, 42, 0.14)'};
+      border-bottom: 2px solid ${palette.highlightBorder};
+      border-radius: 3px;
+      cursor: pointer;
     }
     .kotoyomi-reader .sent.speaking {
       background-color: ${palette.speakingBg};
@@ -431,27 +554,71 @@ const WebJapaneseReader: React.FC<Props> = ({
             {chapterTitle}
           </h1>
 
-          {paragraphs.map(([pIdx, paraSentences]) => (
-            <p
-              key={pIdx}
-              style={{
-                margin: isVertical ? '0 0 0 1.15em' : '0 0 1.1em 0',
-                textIndent: '1em',
-                textAlign: 'justify',
-                letterSpacing: '0.03em',
-              }}
-            >
-              {paraSentences.map((s) => (
-                <span
-                  key={s.index}
-                  className={`sent${speakingSentenceIndex === s.index ? ' speaking' : ''}`}
-                  data-idx={s.index}
-                  data-plain={s.plain}
-                  dangerouslySetInnerHTML={{ __html: renderRubyHtml(s.raw) }}
-                />
-              ))}
-            </p>
-          ))}
+          {paragraphs.map(([pIdx, paraSentences]) => {
+            const paraBookmarks = webPositionBookmarks.get(pIdx) || [];
+            return (
+              <p
+                key={pIdx}
+                style={{
+                  position: 'relative',
+                  margin: isVertical ? '0 0 0 1.15em' : '0 0 1.1em 0',
+                  textIndent: '1em',
+                  textAlign: 'justify',
+                  letterSpacing: '0.03em',
+                }}
+              >
+                {paraBookmarks.length > 0 ? (
+                  <span
+                    style={{
+                      writingMode: 'horizontal-tb',
+                      position: 'absolute',
+                      right: isVertical ? undefined : -24,
+                      top: isVertical ? -26 : 2,
+                      display: 'inline-flex',
+                      gap: 2,
+                      textIndent: 0,
+                    }}
+                  >
+                    {paraBookmarks.map((bm) => (
+                      <button
+                        key={bm.id}
+                        title="查看心得笔记"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onOpenNote?.(bm.id);
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          padding: 0,
+                          cursor: 'pointer',
+                          lineHeight: 1,
+                        }}
+                      >
+                        <svg width="14" height="19" viewBox="0 0 16 22" fill="none">
+                          <path
+                            d="M2 2C2 1.45 2.45 1 3 1H13C13.55 1 14 1.45 14 2V20.5L8 16.2L2 20.5V2Z"
+                            fill={palette.accent}
+                          />
+                        </svg>
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
+                {paraSentences.map((s) => (
+                  <span
+                    key={s.index}
+                    className={`sent${speakingSentenceIndex === s.index ? ' speaking' : ''}`}
+                    data-idx={s.index}
+                    data-plain={s.plain}
+                    dangerouslySetInnerHTML={{
+                      __html: webSentenceHtml.get(s.index) || renderRubyHtml(s.raw),
+                    }}
+                  />
+                ))}
+              </p>
+            );
+          })}
 
           {/* End-of-novel / End-of-chapter Colophon Card */}
           <div
@@ -481,66 +648,104 @@ const WebJapaneseReader: React.FC<Props> = ({
             </div>
 
             {isLastChapter ? (
-              isFinished ? (
-                <div>
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 48,
-                      height: 48,
-                      borderRadius: 24,
-                      border: `2px solid ${palette.accent}`,
-                      color: palette.accent,
-                      fontSize: 16,
-                      fontWeight: 800,
-                      marginBottom: 10,
-                    }}
-                  >
-                    読了
+              <div>
+                {canAppendChapters ? (
+                  <div style={{ marginBottom: 12 }}>
+                    <button
+                      onClick={() => onAppendChapters?.()}
+                      disabled={appendingChapters}
+                      style={{
+                        border: 'none',
+                        borderRadius: 999,
+                        padding: '11px 22px',
+                        fontSize: 14,
+                        fontWeight: 700,
+                        background: '#2D4A6A',
+                        color: '#FFFFFF',
+                        cursor: 'pointer',
+                        opacity: appendingChapters ? 0.65 : 1,
+                      }}
+                    >
+                      {appendingChapters ? '正在获取后续章节…' : appendLabel}
+                    </button>
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
-                    已标记为「已读完」
+                ) : null}
+                {isFinished ? (
+                  <div>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 48,
+                        height: 48,
+                        borderRadius: 24,
+                        border: `2px solid ${palette.accent}`,
+                        color: palette.accent,
+                        fontSize: 16,
+                        fontWeight: 800,
+                        marginBottom: 10,
+                      }}
+                    >
+                      読了
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
+                      已标记为「已读完」
+                    </div>
+                    <button
+                      onClick={() => onToggleFinished(false)}
+                      style={{
+                        border: `1px solid ${palette.border}`,
+                        borderRadius: 999,
+                        padding: '8px 16px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: 'transparent',
+                        color: palette.muted,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      取消已读完标记
+                    </button>
                   </div>
-                  <button
-                    onClick={() => onToggleFinished(false)}
-                    style={{
-                      border: `1px solid ${palette.border}`,
-                      borderRadius: 999,
-                      padding: '8px 16px',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      background: 'transparent',
-                      color: palette.muted,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    取消已读完标记
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>
-                    恭喜读到全书末尾
+                ) : (
+                  <div>
+                    {!canAppendChapters ? (
+                      <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>
+                        恭喜读到全书末尾
+                      </div>
+                    ) : null}
+                    <button
+                      onClick={() => onToggleFinished(true)}
+                      style={
+                        canAppendChapters
+                          ? {
+                              border: `1px solid ${palette.border}`,
+                              borderRadius: 999,
+                              padding: '8px 16px',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              background: 'transparent',
+                              color: palette.muted,
+                              cursor: 'pointer',
+                            }
+                          : {
+                              border: 'none',
+                              borderRadius: 999,
+                              padding: '11px 22px',
+                              fontSize: 14,
+                              fontWeight: 700,
+                              background: palette.accent,
+                              color: '#FFFFFF',
+                              cursor: 'pointer',
+                            }
+                      }
+                    >
+                      ✓ 标记为已读完
+                    </button>
                   </div>
-                  <button
-                    onClick={() => onToggleFinished(true)}
-                    style={{
-                      border: 'none',
-                      borderRadius: 999,
-                      padding: '11px 22px',
-                      fontSize: 14,
-                      fontWeight: 700,
-                      background: palette.accent,
-                      color: '#FFFFFF',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ✓ 标记为已读完
-                  </button>
-                </div>
-              )
+                )}
+              </div>
             ) : (
               <button
                 onClick={onNextChapter}

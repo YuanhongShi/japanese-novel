@@ -8,7 +8,7 @@ const FORMAT_LABELS: Record<Book['format'], string> = {
   epub: 'EPUB',
   txt: 'TXT',
   aozora: '青空',
-  syosetsu: 'なろう',
+  syosetsu: '连载',
   paste: '摘录',
 };
 
@@ -24,12 +24,23 @@ export const BookCover: React.FC<Props> = ({ book, width = 104, height = 148 }) 
       {/* Traditional Japanese paper spine accent */}
       <View style={styles.spine} />
 
-      {/* Format badge */}
+      {/* Format & level / serial status badge */}
       <View style={styles.topRow}>
         <View style={styles.formatBadge}>
           <Text style={styles.formatText}>{FORMAT_LABELS[book.format] || '本'}</Text>
         </View>
-        {book.level ? (
+        {book.serialStatus ? (
+          <View
+            style={[
+              styles.levelBadge,
+              book.serialStatus === 'completed' && styles.completedBadge,
+            ]}
+          >
+            <Text style={styles.levelText}>
+              {book.serialStatus === 'completed' ? '已完结' : '连载中'}
+            </Text>
+          </View>
+        ) : book.level ? (
           <View style={styles.levelBadge}>
             <Text style={styles.levelText}>{book.level}</Text>
           </View>
@@ -94,6 +105,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 4,
+  },
+  completedBadge: {
+    backgroundColor: 'rgba(60, 110, 82, 0.85)',
   },
   levelText: {
     color: '#FBEFD9',

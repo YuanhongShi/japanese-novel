@@ -127,7 +127,8 @@ app.get('/api/novels/kakuyomu/search', async (req, res) => {
 app.get('/api/novels/kakuyomu/fetch/:workId', async (req, res) => {
   try {
     const maxChapters = Number(req.query.maxChapters || 5);
-    const novel = await fetchKakuyomuNovel(req.params.workId, maxChapters);
+    const start = Number(req.query.start || 0);
+    const novel = await fetchKakuyomuNovel(req.params.workId, maxChapters, start);
     res.json(novel);
   } catch (err) {
     res.status(500).json({ error: err.message || 'カクヨム 章节获取失败' });
