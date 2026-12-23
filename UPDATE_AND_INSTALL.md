@@ -36,7 +36,8 @@
 ### 2. 启动本地预览（边改边看）
 
 ```bash
-cd /Users/angelashi/Desktop/Projects/japanese-novel
+# 进入项目项目对路径
+cd /Projects/japanese-novel
 
 # 仅启动前端（适合调试大部分手机直连功能，用手机 Expo Go 扫码）
 npx expo start
@@ -105,7 +106,8 @@ npx eas-cli login
 
 #### 2. 触发云端 iOS 打包
 ```bash
-cd /Users/angelashi/Desktop/Projects/japanese-novel
+# 项目相对路径
+cd /Projects/japanese-novel
 npx eas-cli build --platform ios --profile preview
 ```
 
@@ -128,7 +130,8 @@ npx eas-cli build --platform ios --profile preview
 
 #### 操作步骤
 ```bash
-cd /Users/angelashi/Desktop/Projects/japanese-novel
+# 项目相对路径
+cd /Projects/japanese-novel
 
 # 1. 生成原生 iOS 工程目录（ios/）
 npx expo prebuild --platform ios
